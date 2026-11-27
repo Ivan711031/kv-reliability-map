@@ -13,7 +13,7 @@
 
 ## 編輯內容
 
-所有論文資料都在 [`src/data.ts`](src/data.ts)。新增論文只要在 `papers` 陣列加一筆，指定 `method` 即可，版面由 dagre 自動排。
+所有論文資料都在 [`src/data.ts`](src/data.ts)。新增論文只要在 `papers` 陣列加一筆，指定 `method` 即可。版面是自訂的放射狀排版（`layout()`），依葉節點數分配扇形角度，會自動重排。
 
 `verify` 欄位標記查證程度：`read`（讀過全文或相關章節）、`abstract`（只讀過摘要）、`unverified`（只看到標題）。2026 年的 preprint 正式引用前請再確認。
 

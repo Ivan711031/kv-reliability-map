@@ -3,17 +3,19 @@ import {
   ReactFlow,
   ReactFlowProvider,
   Background,
+  BackgroundVariant,
   Controls,
   MiniMap,
   Handle,
   Position,
   Panel,
+  BaseEdge,
   useReactFlow,
   type Node,
   type Edge,
   type NodeProps,
+  type EdgeProps,
 } from '@xyflow/react';
-import dagre from '@dagrejs/dagre';
 import '@xyflow/react/dist/style.css';
 import './App.css';
 import { problems, methods, papers, gaps, verifyLabel, type Paper, type Gap } from './data';
@@ -32,26 +34,24 @@ type NodeData = {
   dim?: boolean;
 };
 type MapNode = Node<NodeData>;
+type Box = { x: number; y: number; w: number; h: number }; // x, y 為中心點
+type RadialEdgeData = { s: Box; t: Box; root: boolean };
+type MapEdge = Edge<RadialEdgeData>;
 
 const SIZE: Record<Kind, { w: number; h: number }> = {
-  root: { w: 220, h: 70 },
-  problem: { w: 280, h: 128 },
-  method: { w: 240, h: 96 },
-  paper: { w: 320, h: 128 },
-  gap: { w: 260, h: 64 },
+  root: { w: 250, h: 112 },
+  problem: { w: 270, h: 132 },
+  method: { w: 240, h: 100 },
+  paper: { w: 310, h: 132 },
+  gap: { w: 250, h: 68 },
 };
 
 function MapNodeView({ data }: NodeProps<MapNode>) {
-  const cls = [
-    'mnode',
-    `k-${data.kind}`,
-    `t-${data.tone}`,
-    data.related ? 'related' : '',
-    data.dim ? 'dim' : '',
-  ].join(' ');
+  const cls = ['mnode', `k-${data.kind}`, `t-${data.tone}`, data.related ? 'related' : '', data.dim ? 'dim' : ''].join(' ');
   return (
     <div className={cls} style={{ width: SIZE[data.kind].w, height: SIZE[data.kind].h }}>
-      {data.kind !== 'root' && <Handle type="target" position={Position.Left} />}
+      {/* 連線由自訂 edge 依中心點計算，handle 只是 React Flow 需要的錨點 */}
+      <Handle type="target" position={Position.Top} />
       <div className="mtitle">
         <span className="mtext">{data.title}</span>
         {data.badge && <span className={`badge b-${data.badge}`}>{verifyLabel[data.badge as keyof typeof verifyLabel] ?? data.badge}</span>}
@@ -70,27 +70,93 @@ function MapNodeView({ data }: NodeProps<MapNode>) {
       {data.childCount !== undefined && data.childCount > 0 && (
         <div className="mtoggle">{data.collapsed ? `＋ 展開 ${data.childCount} 項` : '－ 收合'}</div>
       )}
-      {data.kind !== 'paper' && data.kind !== 'gap' && <Handle type="source" position={Position.Right} />}
+      <Handle type="source" position={Position.Bottom} />
     </div>
   );
 }
 
+// 從矩形中心沿方向 (dx, dy) 射出，與矩形邊界的交點
+function clip(b: Box, dx: number, dy: number) {
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len, uy = dy / len;
+  const t = Math.min(b.w / 2 / (Math.abs(ux) || 1e-9), b.h / 2 / (Math.abs(uy) || 1e-9));
+  return { x: b.x + ux * (t + 4), y: b.y + uy * (t + 4) };
+}
+
+// 從中心向外彎曲的有機曲線：控制點沿著「離開圓心」的方向
+function RadialEdge({ id, data }: EdgeProps<MapEdge>) {
+  if (!data) return null;
+  const { s, t, root } = data;
+  const sp = clip(s, t.x - s.x, t.y - s.y);
+  const tp = clip(t, s.x - t.x, s.y - t.y);
+  const L = Math.hypot(tp.x - sp.x, tp.y - sp.y);
+  const unit = (x: number, y: number) => { const l = Math.hypot(x, y) || 1; return { x: x / l, y: y / l }; };
+  // 控制點方向 = 徑向（離開圓心）與「指向對方」的平均，避免 S 形繞線
+  const d = unit(tp.x - sp.x, tp.y - sp.y);
+  const rsRad = root ? d : unit(s.x, s.y);
+  const rtRad = unit(t.x, t.y);
+  const rs = unit(rsRad.x + d.x, rsRad.y + d.y);
+  const rt = unit(rtRad.x + d.x, rtRad.y + d.y);
+  const k = L * 0.38;
+  const path = `M ${sp.x} ${sp.y} C ${sp.x + rs.x * k} ${sp.y + rs.y * k}, ${tp.x - rt.x * k} ${tp.y - rt.y * k}, ${tp.x} ${tp.y}`;
+  return <BaseEdge id={id} path={path} />;
+}
+
 const nodeTypes = { map: MapNodeView };
+const edgeTypes = { radial: RadialEdge };
 
 // 可收合的群組：每個方法 + 每個問題的「研究缺口」群組
 const ALL_GROUPS = [...methods.map((m) => m.id), ...problems.filter((p) => gaps.some((g) => g.problem === p.id)).map((p) => `gaps-${p.id}`)];
 
-function layout(nodes: MapNode[], edges: Edge[]): MapNode[] {
-  const g = new dagre.graphlib.Graph();
-  g.setGraph({ rankdir: 'LR', nodesep: 18, ranksep: 90 });
-  g.setDefaultEdgeLabel(() => ({}));
-  [...nodes].reverse().forEach((n) => g.setNode(n.id, { width: SIZE[n.data.kind].w, height: SIZE[n.data.kind].h }));
-  [...edges].reverse().forEach((e) => g.setEdge(e.source, e.target)); // dagre 會反轉兄弟順序，反向加入讓 Data Integrity 排在最上面
-  dagre.layout(g);
-  return nodes.map((n) => {
-    const p = g.node(n.id);
-    return { ...n, position: { x: p.x - SIZE[n.data.kind].w / 2, y: p.y - SIZE[n.data.kind].h / 2 } };
-  });
+// 放射狀版面：依葉節點數分配扇形角度，各層放在不同半徑的橢圓上（橢圓較寬，因為卡片是橫的）
+function layout(nodes: MapNode[], edges: MapEdge[]): { nodes: MapNode[]; edges: MapEdge[] } {
+  const kids = new Map<string, string[]>();
+  edges.forEach((e) => kids.set(e.source, [...(kids.get(e.source) ?? []), e.target]));
+  const leafMemo = new Map<string, number>();
+  const leaves = (id: string): number => {
+    if (!leafMemo.has(id)) leafMemo.set(id, (kids.get(id) ?? []).reduce((a, c) => a + leaves(c), 0) || 1);
+    return leafMemo.get(id)!;
+  };
+  const total = leaves('root');
+  const deepest = Math.max(...nodes.map((n) => (n.data.kind === 'paper' || n.data.kind === 'gap' ? 3 : 0)));
+  // 外圈依葉節點數放大，確保每個葉節點分到足夠弧長
+  const outer = Math.max(820, (total * 175) / (2 * Math.PI) / 0.8);
+  const RY = [0, 300, deepest ? Math.max(560, outer * 0.55) : 620, outer];
+  const RX = RY.map((r, i) => r * (i === 3 ? 1.6 : 1.45));
+
+  const pos = new Map<string, { x: number; y: number }>();
+  const place = (id: string, a0: number, a1: number, depth: number) => {
+    const a = (a0 + a1) / 2;
+    pos.set(id, { x: RX[depth] * Math.cos(a), y: RY[depth] * Math.sin(a) });
+    const cs = kids.get(id) ?? [];
+    const weight = (c: string) => (depth === 0 ? Math.max(leaves(c), 2.5) : leaves(c));
+    const sum = cs.reduce((acc, c) => acc + weight(c), 0);
+    let cur = a0;
+    for (const c of cs) {
+      const span = ((a1 - a0) * weight(c)) / sum;
+      place(c, cur, cur + span, depth + 1);
+      cur += span;
+    }
+  };
+  // 第一個問題（Data Integrity，通常最大）置中在右側
+  const first = kids.get('root')?.[0];
+  const firstW = first ? Math.max(leaves(first), 2.5) : 1;
+  const allW = (kids.get('root') ?? []).reduce((a, c) => a + Math.max(leaves(c), 2.5), 0) || 1;
+  const startA = -Math.PI * (firstW / allW);
+  place('root', startA, startA + 2 * Math.PI, 0);
+
+  const box = (id: string, kind: Kind): Box => ({ ...pos.get(id)!, ...SIZE[kind] });
+  const kindOf = new Map(nodes.map((n) => [n.id, n.data.kind]));
+  return {
+    nodes: nodes.map((n) => {
+      const p = pos.get(n.id)!;
+      return { ...n, position: { x: p.x - SIZE[n.data.kind].w / 2, y: p.y - SIZE[n.data.kind].h / 2 } };
+    }),
+    edges: edges.map((e) => ({
+      ...e,
+      data: { s: box(e.source, kindOf.get(e.source)!), t: box(e.target, kindOf.get(e.target)!), root: e.source === 'root' },
+    })),
+  };
 }
 
 type Selected = { type: 'paper'; item: Paper } | { type: 'gap'; item: Gap } | null;
@@ -101,19 +167,20 @@ function Flow() {
   const [showRelated, setShowRelated] = useState(true);
   const [showGaps, setShowGaps] = useState(true);
   const [query, setQuery] = useState('');
+  const [panelOpen, setPanelOpen] = useState(() => typeof window === 'undefined' || window.innerWidth > 600);
   const [selected, setSelected] = useState<Selected>(null);
   const { fitView } = useReactFlow();
 
   const { nodes, edges } = useMemo(() => {
     const ns: MapNode[] = [];
-    const es: Edge[] = [];
+    const es: MapEdge[] = [];
     const q = query.trim().toLowerCase();
     const match = (p: Paper) =>
       !q || [p.title, p.short, p.venue, p.problem, p.approach, p.objective, p.sourceLabel].join(' ').toLowerCase().includes(q);
     const hits = new Set(q ? papers.filter(match).map((p) => p.method) : []);
     const isCollapsed = (id: string) => collapsed.has(id) && !hits.has(id);
     const edge = (s: string, t: string, tone: string, dashed = false) =>
-      es.push({ id: `${s}->${t}`, source: s, target: t, type: 'smoothstep', className: `e-${tone}${dashed ? ' dashed' : ''}` });
+      es.push({ id: `${s}->${t}`, source: s, target: t, type: 'radial', className: `e-${tone} d-${s === 'root' ? 1 : ns.find((n) => n.id === s)?.data.kind === 'problem' ? 2 : 3}${dashed ? ' dashed' : ''}` });
 
     ns.push({ id: 'root', type: 'map', position: { x: 0, y: 0 }, data: { kind: 'root', tone: 'root', title: 'KV Cache Reliability', sub: 'State of the Art · 2026-11' } });
 
@@ -160,7 +227,7 @@ function Flow() {
         }
       }
     }
-    return { nodes: layout(ns, es), edges: es };
+    return layout(ns, es);
   }, [collapsed, showRelated, showGaps, query]);
 
   useEffect(() => {
@@ -207,6 +274,7 @@ function Flow() {
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodeClick={onNodeClick}
         onPaneClick={() => setSelected(null)}
         nodesDraggable={false}
@@ -215,11 +283,15 @@ function Flow() {
         fitView
         proOptions={{ hideAttribution: false }}
       >
-        <Background gap={24} />
+        <Background variant={BackgroundVariant.Dots} gap={28} size={1.2} />
         <Controls showInteractive={false} />
         <MiniMap pannable zoomable nodeClassName={(n) => `mm-${(n.data as NodeData).tone}`} />
-        <Panel position="top-left" className="toolbar">
-          <h1>KV Cache Reliability 研究地圖</h1>
+        <Panel position="top-left" className={`toolbar${panelOpen ? '' : ' closed'}`}>
+          <div className="tb-head">
+            <h1>KV Cache Reliability 研究地圖</h1>
+            <button className="tb-toggle" onClick={() => setPanelOpen((v) => !v)} aria-label={panelOpen ? '收起工具列' : '展開工具列'}>{panelOpen ? '−' : '☰'}</button>
+          </div>
+          {panelOpen && (<>
           <p className="hint">問題 → 方法 → 論文 → 點擊論文看細節。點擊問題或方法可收合。</p>
           <input placeholder="搜尋論文、會議、方法…" value={query} onChange={(e) => setQuery(e.target.value)} />
           <div className="btns">
@@ -235,6 +307,7 @@ function Flow() {
             <span className="badge b-abstract">摘要</span>
             <span className="lg-dash">虛線 = 相關工作 / 缺口</span>
           </div>
+          </>)}
         </Panel>
       </ReactFlow>
       {selected && <Drawer sel={selected} onClose={() => setSelected(null)} />}
