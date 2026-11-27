@@ -1,0 +1,77 @@
+.app { width: 100vw; height: 100vh; position: relative; }
+.react-flow { --xy-background-color: var(--bg); }
+
+.mnode { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--tone, var(--line));
+  border-radius: 10px; padding: 10px 12px; font-size: 12px; line-height: 1.45; color: var(--fg);
+  box-shadow: 0 1px 3px rgba(0,0,0,.06); cursor: pointer; transition: opacity .2s; }
+.mnode:hover { box-shadow: 0 3px 10px rgba(0,0,0,.12); }
+.mnode.dim { opacity: .25; }
+.mnode.related { border-style: dashed; border-left-style: solid; }
+.t-integrity { --tone: var(--integrity); } .t-safety { --tone: var(--safety); }
+.t-availability { --tone: var(--availability); } .t-gap { --tone: var(--gap); } .t-root { --tone: var(--root); }
+
+.k-root { background: var(--root); color: var(--bg); border: none; text-align: center; cursor: default; }
+.k-root .mtitle { font-size: 16px; } .k-root .msub { color: inherit; opacity: .75; }
+.k-problem { border-left-width: 6px; } .k-problem .mtitle { font-size: 14px; color: var(--tone); }
+.k-method .mtitle { font-size: 13px; }
+.k-gap { border-style: dashed; border-left-style: solid; }
+.mtitle { font-weight: 700; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.msub { color: var(--muted); margin-top: 2px; }
+.mtoggle { margin-top: 6px; font-size: 11px; color: var(--tone); font-weight: 600; }
+.mlines { margin: 6px 0 0; display: grid; gap: 2px; }
+.mlines div { display: grid; grid-template-columns: 64px 1fr; gap: 6px; }
+.mlines dt { color: var(--tone); font-weight: 600; } .mlines dd { margin: 0; }
+
+.badge { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 99px; color: #fff; white-space: nowrap; }
+.b-read { background: var(--badge-read); } .b-abstract { background: var(--badge-abstract); } .b-unverified { background: #c0392b; }
+
+.react-flow__edge-path { stroke-width: 1.6; }
+.e-integrity .react-flow__edge-path { stroke: var(--integrity); }
+.e-safety .react-flow__edge-path { stroke: var(--safety); }
+.e-availability .react-flow__edge-path { stroke: var(--availability); }
+.e-gap .react-flow__edge-path { stroke: var(--gap); }
+.dashed .react-flow__edge-path { stroke-dasharray: 5 4; }
+.react-flow__handle { opacity: 0; }
+
+.mm-integrity { fill: var(--integrity); } .mm-safety { fill: var(--safety); }
+.mm-availability { fill: var(--availability); } .mm-gap { fill: var(--gap); } .mm-root { fill: var(--root); }
+
+.toolbar { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+  width: min(340px, calc(100vw - 32px)); box-shadow: 0 2px 10px rgba(0,0,0,.08); color: var(--fg); }
+.toolbar h1 { font-size: 16px; margin: 0 0 4px; } .toolbar .hint { font-size: 12px; color: var(--muted); margin: 0 0 8px; }
+.toolbar input[type=text], .toolbar input:not([type]) { width: 100%; padding: 6px 8px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 13px; }
+.toggles { display: grid; gap: 4px; margin: 8px 0; font-size: 12px; }
+.legend { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+
+.drawer { position: absolute; top: 0; right: 0; height: 100%; width: min(440px, 100vw); overflow-y: auto;
+  background: var(--card); border-left: 4px solid var(--tone, var(--gap)); padding: 20px 22px 32px; z-index: 10;
+  box-shadow: -4px 0 20px rgba(0,0,0,.15); font-size: 14px; line-height: 1.6; color: var(--fg); }
+.drawer h2 { font-size: 18px; margin: 4px 0 6px; line-height: 1.35; }
+.drawer h3 { font-size: 13px; color: var(--tone, var(--gap)); margin: 18px 0 4px; text-transform: uppercase; letter-spacing: .03em; }
+.drawer ul { padding-left: 18px; margin: 4px 0; } .drawer li { margin: 3px 0; }
+.drawer a { color: var(--tone, var(--gap)); }
+.kicker { font-size: 12px; color: var(--muted); } .meta { color: var(--muted); margin: 0; font-size: 13px; }
+.status { font-weight: 600; color: var(--gap); }
+.four { border-collapse: collapse; width: 100%; margin-top: 12px; font-size: 13px; }
+.four th { text-align: left; width: 90px; color: var(--tone); padding: 5px 0; vertical-align: top; }
+.four td { padding: 5px 0; border-bottom: 1px solid var(--line); }
+.caveat { margin-top: 16px; font-size: 12px; color: var(--muted); background: var(--bg); padding: 8px 10px; border-radius: 8px; }
+.close { position: absolute; top: 10px; right: 12px; border: none; background: none; font-size: 24px; color: var(--muted); cursor: pointer; }
+
+/* 固定高度卡片：文字以省略號截斷，完整內容放在右側面板 */
+.mnode { overflow: hidden; display: flex; flex-direction: column; }
+.k-paper .mtitle { flex-wrap: nowrap; }
+.k-paper .mtext, .k-gap .mtext { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.k-paper .mlines dd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.msub { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mtoggle { margin-top: auto; }
+.btns { display: flex; gap: 6px; margin-top: 8px; }
+.btns button { flex: 1; font: inherit; font-size: 12px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--fg); cursor: pointer; }
+.btns button:hover { border-color: var(--integrity); }
+@media (max-width: 600px) {
+  .toolbar .hint, .toolbar .legend { display: none; }
+  .toolbar { padding: 10px; }
+  .react-flow__minimap { display: none; }
+}

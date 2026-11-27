@@ -1,0 +1,15 @@
+:root {
+  --bg: #f7f8fa; --fg: #1d2330; --muted: #5d6677; --card: #ffffff; --line: #d8dde6;
+  --integrity: #2f6fdb; --safety: #c27c0e; --availability: #1f9d6b; --gap: #8a56c9; --root: #1d2330;
+  --badge-read: #1f9d6b; --badge-abstract: #8a8f9c;
+  font-family: "Noto Sans TC", "PingFang TC", system-ui, sans-serif;
+  color: var(--fg); background: var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12151b; --fg: #e6e9ef; --muted: #9aa3b3; --card: #1b2029; --line: #2e3542;
+    --integrity: #6b9bff; --safety: #f0a83a; --availability: #43c995; --gap: #b48cf0; --root: #e6e9ef;
+  }
+}
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; background: var(--bg); }

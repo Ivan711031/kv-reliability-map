@@ -1,0 +1,479 @@
+// KV Cache Reliability — 研究地圖資料
+// 四層：問題 (problem) → 方法 (method) → 論文 (paper) → 點擊展開細節
+// 查證標記：read = 讀過全文或相關章節；abstract = 只讀 abstract / 二手摘要；unverified = 只看到標題或搜尋片段
+
+export type Verify = 'read' | 'abstract' | 'unverified';
+
+export interface Problem {
+  id: string;
+  title: string;
+  subtitle: string;
+  question: string;
+  approaches: string;
+}
+
+export interface Method {
+  id: string;
+  problem: string;
+  title: string;
+  note: string;
+  related?: boolean; // 非 KV 專用、但方法相近的相關工作
+}
+
+export interface Paper {
+  id: string;
+  method: string;
+  title: string;
+  short: string;
+  venue: string;
+  year: number;
+  problem: string;
+  approach: string;
+  objective: string;
+  verify: Verify;
+  url: string;
+  sourceLabel: string;
+  // 點擊展開
+  faultModel?: string;
+  findings: string[];
+  takeaway?: string;
+  caveat?: string;
+}
+
+export interface Gap {
+  id: string;
+  problem: string;
+  title: string;
+  status: string;
+  note: string;
+}
+
+const arxiv = (id: string) => `https://arxiv.org/abs/${id}`;
+const scholar = (q: string) => `https://scholar.google.com/scholar?q=${encodeURIComponent(q)}`;
+
+export const problems: Problem[] = [
+  {
+    id: 'integrity',
+    title: 'Data Integrity',
+    subtitle: '資料完整性',
+    question: 'KV Cache 裡面的數值出錯了怎麼辦？',
+    approaches: 'Fault Injection、ECC、Checksum',
+  },
+  {
+    id: 'safety',
+    title: 'Memory Safety',
+    subtitle: '記憶體安全性',
+    question: '推論框架錯誤地管理 KV Cache 怎麼辦？',
+    approaches: 'Runtime Checking、Memory Safety Verification',
+  },
+  {
+    id: 'availability',
+    title: 'Service Availability',
+    subtitle: '服務可用性',
+    question: 'GPU 或推論節點故障，KV Cache 遺失怎麼辦？',
+    approaches: 'Replication、Checkpointing、Recovery',
+  },
+];
+
+export const methods: Method[] = [
+  // Data Integrity
+  { id: 'm-fi', problem: 'integrity', title: 'Fault Injection 特性分析', note: '量化 bit flip 對輸出、任務正確性與跨 request 的影響' },
+  { id: 'm-detect', problem: 'integrity', title: 'Checksum 偵測', note: '在讀取或排程時驗證 KV block 是否被破壞' },
+  { id: 'm-ecc', problem: 'integrity', title: '選擇性 / 分級保護', note: '依 bit、layer、token 重要性配置不同強度的保護' },
+  { id: 'm-prevent', problem: 'integrity', title: '硬體預防（refresh）', note: '降低 eDRAM retention error 的發生率' },
+  { id: 'm-dnnecc', problem: 'integrity', title: 'DNN 記憶體近似 ECC', note: '非 KV 專用：weights / tensors 的語意化 ECC', related: true },
+  { id: 'm-attn', problem: 'integrity', title: 'Attention 內 ABFT / 值域限制', note: '非 KV 專用：針對計算錯誤，而非儲存中的 KV', related: true },
+  // Memory Safety
+  { id: 'm-runtime', problem: 'safety', title: 'Runtime KV Safety Checking', note: '檢查 block 釋放、未初始化讀取、越界存取' },
+  { id: 'm-isolation', problem: 'safety', title: 'Transfer / Slot 隔離', note: 'PD 分離傳輸時避免 KV 被寫到別的 request' },
+  // Service Availability
+  { id: 'm-replica', problem: 'availability', title: 'KV Replication / Streaming', note: '把 KV 串流備份到別處，故障時接續推論' },
+  { id: 'm-ckpt', problem: 'availability', title: 'Erasure-coded Checkpoint', note: '用 RS 編碼降低備份 KV 的成本' },
+];
+
+export const papers: Paper[] = [
+  // ---------- Data Integrity: Fault Injection ----------
+  {
+    id: 'yamamoto26',
+    method: 'm-fi',
+    title: 'Bit-Flip Vulnerability of Shared KV-Cache Blocks in LLM Serving Systems',
+    short: 'Shared KV Bit-Flip',
+    venue: 'SECRYPT',
+    year: 2026,
+    problem: 'Shared prefix cache 的 SDC',
+    approach: 'vLLM prefix cache 注錯 + 排程時 checksum',
+    objective: '揭露錯誤持續累積與跨 request 擴散',
+    verify: 'abstract',
+    url: arxiv('2604.17249'),
+    sourceLabel: 'arXiv 2604.17249',
+    faultModel: 'BF16 KV block 的 single-bit flip（software injection），注入在 vLLM 共用的 prefix cache block',
+    findings: [
+      'Silent Divergence：16 個 BF16 bit position 中有 13 個能產生「通順但已改變」的輸出',
+      'Selective Propagation：錯誤只影響共用同一受損 prefix block 的 requests',
+      'Persistent Accumulation：受損 block 沒被 evict 前，後續 requests 會持續受影響',
+      '排程階段的 checksum 驗證，在其實驗條件下可偵測所有單一 bit corruption，額外成本很低',
+    ],
+    takeaway: 'Fault impact 不能只定義在單次 inference，必須放到整個 serving system 來看。',
+    caveat: '軟體層、block 粒度，只偵測不修復。',
+  },
+  {
+    id: 'yamamoto26b',
+    method: 'm-fi',
+    title: 'From Token Changes to Task Failures: Bit Flips in a Shared KV-Cache Block',
+    short: 'Token → Task Failure',
+    venue: 'Preprint',
+    year: 2026,
+    problem: '輸出改變是否等於任務失敗？',
+    approach: 'vLLM + Qwen3-8B，shared KV software FI',
+    objective: '建立 task-level 的 SDC 衡量',
+    verify: 'abstract',
+    url: arxiv('2611.22243'),
+    sourceLabel: 'arXiv 2611.22243（2026-11-17）',
+    faultModel: 'Shared KV block 的 bit flip，比較 Mantissa MSB 與 Sign bit',
+    findings: [
+      '輸出改變後「原本正確變錯誤」的比例：MBPP+ 為 2.3%（Mantissa MSB）、1.9%（Sign）',
+      'TriviaQA 則高達 59%（Mantissa MSB）、60%（Sign）',
+      '被破壞的回答和一般答錯長得一樣，從輸出端難以分辨',
+    ],
+    takeaway: '不同任務對同類 fault 的敏感度差異極大；SDC 指標不能只用 token mismatch 或 perplexity。',
+    caveat: '上述比例是「輸出已改變」條件下的比例，不是整體 SDC rate。',
+  },
+  {
+    id: 'llmfi26',
+    method: 'm-fi',
+    title: 'Not All Errors Are Equal: A Systematic Study of Error Propagation in LLM Inference',
+    short: 'LLMFI',
+    venue: 'ICS',
+    year: 2026,
+    problem: 'LLM 推論中的錯誤傳播',
+    approach: 'LLMFI 注錯框架，3 LLM × 13 任務',
+    objective: '系統性歸納錯誤傳播規律',
+    verify: 'read',
+    url: arxiv('2606.02430'),
+    sourceLabel: 'arXiv 2606.02430',
+    faultModel: '對 GPU 記憶體中的 weights / activation / KV 注入 bit flip',
+    findings: [
+      '涵蓋 3 個 open-weight LLM、13 種任務，歸納 17 項錯誤傳播發現',
+      '提出 4 個低成本的軟體可靠性改善方向',
+      '直接對 KV 注錯時準確率只掉 0.23–0.78 分，結論是「KV 比 weights 更耐錯」',
+    ],
+    takeaway: '主要反方證據：研究 KV 可靠度必須聚焦在危險尾端（exponent MSB、burst、attention sink、長 context、shared prefix），而非平均值。',
+    caveat: '只讀過 abstract 與 Sec. 5.3。',
+  },
+  {
+    id: 'sun25',
+    method: 'm-fi',
+    title: 'Demystifying the Resilience of Large Language Model Inference: An End-to-End Perspective',
+    short: 'LLM Resilience (SC)',
+    venue: 'SC',
+    year: 2025,
+    problem: '硬體 fault 對完整推論的影響',
+    approach: '大規模 bit-flip 實驗，含生成任務',
+    objective: 'End-to-end LLM 可靠度特性',
+    verify: 'read',
+    url: scholar('Demystifying the Resilience of Large Language Model Inference: An End-to-End Perspective'),
+    sourceLabel: 'SC 2025（ACM）',
+    faultModel: '假設 GPU registers、cache、memory 都有 ECC 保護（post-ECC 觀點）',
+    findings: [
+      'Aggregate accuracy 會掩蓋生成文字品質的退化',
+      '推理、CoT、MoE 模型更脆弱',
+    ],
+    takeaway: '若平台有 HBM ECC（如 H200），軟體注入 single-bit flip 不能直接等同實際 HBM soft error，fault model 要明確區分 No-ECC 與 Post-ECC。',
+  },
+  {
+    id: 'hossain25',
+    method: 'm-fi',
+    title: 'Can Transformer Memory Be Corrupted?',
+    short: 'Transformer Memory Corruption',
+    venue: 'Preprint',
+    year: 2025,
+    problem: 'Cached key 被擾動後的影響',
+    approach: '對 cached key 加噪、清零、旋轉',
+    objective: '分析 logit 偏移的理論界線',
+    verify: 'abstract',
+    url: arxiv('2510.17098'),
+    sourceLabel: 'arXiv 2510.17098',
+    findings: ['Logit 偏移與擾動的 Frobenius norm 有關'],
+    takeaway: '清零在此是攻擊手段，但其理論可用來分析「偵測後清零 / mask」修復的安全性。',
+  },
+  // ---------- Data Integrity: Detection ----------
+  {
+    id: 'yamamoto26-ck',
+    method: 'm-detect',
+    title: 'Scheduling-time Checksum（Yamamoto & Matsuura 提出的防禦）',
+    short: 'Block Checksum',
+    venue: 'SECRYPT',
+    year: 2026,
+    problem: 'Shared KV block 靜默損壞',
+    approach: 'vLLM 排程時驗證 block checksum',
+    objective: '低成本偵測 single-bit corruption',
+    verify: 'abstract',
+    url: arxiv('2604.17249'),
+    sourceLabel: 'arXiv 2604.17249',
+    findings: [
+      '在 scheduler 決定重用 prefix block 時驗證 checksum',
+      '實驗條件下偵測所有 single-bit corruption，額外成本很低',
+    ],
+    caveat: '目前唯一的 end-to-end KV 檢查嘗試；但為軟體、block 粒度，不修復。',
+  },
+  // ---------- Data Integrity: Selective protection ----------
+  {
+    id: 'apccas26',
+    method: 'm-ecc',
+    title: 'Layer-Selective ECC Allocation for BF16 KV Cache Reliability in LLM Inference',
+    short: 'Layer-Selective ECC',
+    venue: 'APCCAS (poster)',
+    year: 2026,
+    problem: '有限 ECC 預算如何分配',
+    approach: '依 attention sink / entropy 選 layer 配 ECC',
+    objective: '同成本下降低輸出劣化',
+    verify: 'abstract',
+    url: scholar('Layer-Selective ECC Allocation for BF16 KV Cache Reliability in LLM Inference'),
+    sourceLabel: 'APCCAS 2026 accepted abstract',
+    faultModel: 'BF16 KV cache bit flip；同時考慮 bit-level 與 layer-level sensitivity',
+    findings: [
+      '利用 Attention Entropy、Attention Sink Weight 找出較脆弱的 layer，優先配置 ECC',
+      '相對傳統 bit-position ECC，KL divergence 劣化降低 34.1%',
+      'Memory overhead 25%（28 個 Transformer layers）',
+    ],
+    takeaway: '「找出脆弱的 bit / layer 再選擇性保護」已有人做，後續工作需要更進一步的貢獻。',
+    caveat: '只取得官方接受摘要，無法判斷完整 fault coverage。',
+  },
+  {
+    id: 'cim26',
+    method: 'm-ecc',
+    title: 'Selective KV Cache Protection on Analog Compute-in-Memory',
+    short: 'Selective KV on CIM',
+    venue: 'Preprint',
+    year: 2026,
+    problem: '類比 CIM 噪聲破壞 KV',
+    approach: 'Sink 與最近 token 走高精度數位路徑',
+    objective: 'Token-aware 保護',
+    verify: 'abstract',
+    url: arxiv('2607.29076'),
+    sourceLabel: 'arXiv 2607.29076',
+    faultModel: '類比 CIM 噪聲（非 bit flip）',
+    findings: ['噪聲下 PPL 從 33.91 降到 11.95'],
+    takeaway: '「Sink 很關鍵、token-aware 保護」已有前例；但其依 token 位置靜態分流。',
+  },
+  // ---------- Data Integrity: Prevention ----------
+  {
+    id: 'kelle25',
+    method: 'm-prevent',
+    title: 'Kelle: KV Cache on eDRAM with 2D Adaptive Refresh',
+    short: 'Kelle',
+    venue: 'MICRO',
+    year: 2025,
+    problem: 'eDRAM 中 KV 的 retention error',
+    approach: '高分 token 與 MSB 更頻繁 refresh',
+    objective: 'Edge 加速器的能效與可靠度',
+    verify: 'abstract',
+    url: arxiv('2510.16040'),
+    sourceLabel: 'arXiv 2510.16040',
+    faultModel: 'eDRAM retention error',
+    findings: [
+      'BER < 1e-3 時 PPL 增加 < 0.1',
+      '3.9× 加速、4.5× 省能',
+    ],
+    takeaway: 'KV 專用硬體的最近前作；只做預防，沒有偵測、修復；支持「重要 token / MSB 更敏感」的前提。',
+  },
+  // ---------- Data Integrity: related DNN ECC ----------
+  {
+    id: 'rangeguard26',
+    method: 'm-dnnecc',
+    title: 'RangeGuard: Efficient, Bounded Approximate Error Correction for Reliable DNNs',
+    short: 'RangeGuard',
+    venue: 'ISCA',
+    year: 2026,
+    problem: 'DNN 記憶體錯誤',
+    approach: 'ECC 保護 Range ID，跨範圍錯誤換代表值',
+    objective: '在 HBM sideband 預算內做有界近似修正',
+    verify: 'read',
+    url: arxiv('2605.04563'),
+    sourceLabel: 'arXiv 2605.04563',
+    faultModel: 'Post-on-die-ECC；SE / DAE / 16E / 32E 比例取自 Chung MICRO\'25',
+    findings: [
+      '16b parity / 256b，與 GPU HBM sideband ECC 相同預算',
+      'Llama-3.1-8B 撐到 BER 1e-7；不保護時約 1e-10 就崩潰',
+      '讀取 +1 cycle，IPC −0.008%（Accel-Sim，非 LLM workload）',
+    ],
+    caveat: '全文沒有提到 KV cache；注錯使用 ARC-Easy 等短 context。',
+  },
+  {
+    id: 'uep26',
+    method: 'm-dnnecc',
+    title: 'Bit-position Unequal Error Protection (Mubarik et al.)',
+    short: 'Bit-position UEP',
+    venue: 'MICRO',
+    year: 2026,
+    problem: 'ECC 對所有 bit 一視同仁太浪費',
+    approach: 'Per-cacheline data-type tag 選保護等級',
+    objective: '降低 ECC 成本',
+    verify: 'abstract',
+    url: arxiv('2607.19623'),
+    sourceLabel: 'arXiv 2607.19623',
+    findings: ['依 bit 位置分級 ECC，省下 37.5–62.5% ECC 成本'],
+    takeaway: 'Data-type tag 可延伸為 KV 專用 tag。',
+  },
+  {
+    id: 'reach',
+    method: 'm-dnnecc',
+    title: 'REACH: Controller-side RS ECC for LLM Memory',
+    short: 'REACH',
+    venue: 'Preprint',
+    year: 2026,
+    problem: '不依賴 HBM on-die ECC 的保護',
+    approach: 'Inner RS(36,32) + 長跨度 outer RS',
+    objective: '容忍 raw BER 約 1e-3',
+    verify: 'abstract',
+    url: arxiv('2512.18152'),
+    sourceLabel: 'arXiv 2512.18152 / 2609.10861',
+    findings: [
+      'Exponent bit-plane 全保護',
+      '明確利用 decode 讀多寫少的特性',
+    ],
+    caveat: '沒有單獨處理 KV。',
+  },
+  // ---------- Data Integrity: related attention ABFT ----------
+  {
+    id: 'fttransformer',
+    method: 'm-attn',
+    title: 'FT-Transformer / EFTA: Fault-tolerant Flash Attention',
+    short: 'FT-Transformer',
+    venue: 'Preprint',
+    year: 2025,
+    problem: 'Attention kernel 計算錯誤',
+    approach: 'Tensor checksum + SNVR 值域限制',
+    objective: '推論 attention 的容錯',
+    verify: 'abstract',
+    url: arxiv('2504.02211'),
+    sourceLabel: 'arXiv 2504.02211',
+    findings: ['在推論 attention kernel 內做 selective neuron value restriction'],
+    caveat: '針對計算錯誤，GPU 軟體實作，不處理儲存中的 KV。',
+  },
+  {
+    id: 'globalclipper',
+    method: 'm-attn',
+    title: 'Global Clipper: Range Restriction in Self-Attention',
+    short: 'Global Clipper',
+    venue: 'Preprint',
+    year: 2024,
+    problem: 'Transformer activation 計算錯誤',
+    approach: '離線 profile 邊界，超出或 INF/NaN 設為 0',
+    objective: '低成本容錯',
+    verify: 'abstract',
+    url: arxiv('2406.03229'),
+    sourceLabel: 'arXiv 2406.03229',
+    findings: ['「Attention 內超範圍就清零」最接近的前作'],
+    caveat: '針對 ViT、activation、計算錯誤，軟體實作。',
+  },
+  {
+    id: 'flashabft',
+    method: 'm-attn',
+    title: 'Flash-ABFT: Online Checksum for the Attention Chain',
+    short: 'Flash-ABFT',
+    venue: 'SOCC',
+    year: 2025,
+    problem: 'Attention datapath fault',
+    approach: 'QKᵀ→softmax→V 單一 online checksum',
+    objective: '硬體層級偵測',
+    verify: 'abstract',
+    url: arxiv('2507.16676'),
+    sourceLabel: 'arXiv 2507.16676',
+    findings: ['面積 +5.3%'],
+    caveat: '只偵測 datapath fault，不做修復。',
+  },
+  // ---------- Memory Safety ----------
+  {
+    id: 'kvguard26',
+    method: 'm-runtime',
+    title: 'KVGuard: A KV Cache Safety Checker for LLM Serving Systems',
+    short: 'KVGuard',
+    venue: 'Preprint',
+    year: 2026,
+    problem: 'KV cache 管理的軟體 bug',
+    approach: 'PagedAttention runtime safety checker',
+    objective: '偵測 use-after-free、未初始化讀取等',
+    verify: 'abstract',
+    url: arxiv('2611.06138'),
+    sourceLabel: 'arXiv 2611.06138（2026-11-04）',
+    faultModel: '軟體錯誤（metadata corruption），不是硬體 bit flip',
+    findings: [
+      '涵蓋 29 / 29 個歷史 KV cache bugs',
+      '發現 8 個未知 bugs',
+      'vLLM TPOT overhead 3.0%',
+      'KV cache memory overhead ≤ 0.11%',
+    ],
+    takeaway: '在 vLLM 實作 reliability framework 時，須區分 data corruption 與 metadata corruption。',
+  },
+  {
+    id: 'sglang-slot',
+    method: 'm-isolation',
+    title: 'SGLang Security Update：PD 分離下的 KV slot 重用問題',
+    short: 'SGLang Slot Reuse',
+    venue: 'LMSYS blog',
+    year: 2026,
+    problem: '被中止 request 的 RDMA 寫入殘留',
+    approach: '修補 slot 生命週期管理',
+    objective: '避免 KV 被寫進別的 request',
+    verify: 'abstract',
+    url: 'https://lmsys.org/blog/',
+    sourceLabel: 'lmsys blog（2026-10-26）',
+    findings: [
+      '被中止的 request 留下仍在進行的 RDMA 寫入，slot 被重用後可能寫進另一個 request 的 cache',
+      '長 context 時更容易發生；這類錯誤 ECC 完全看不到',
+    ],
+    caveat: '只讀到前言，非同儕審查論文。',
+  },
+  // ---------- Service Availability ----------
+  {
+    id: 'dejavu24',
+    method: 'm-replica',
+    title: 'DéjàVu: KV-cache Streaming for Fast, Fault-tolerant Generative LLM Serving',
+    short: 'DéjàVu',
+    venue: 'ICML',
+    year: 2024,
+    problem: 'GPU / worker failure',
+    approach: 'KV cache replication & streaming',
+    objective: 'Fast inference recovery',
+    verify: 'abstract',
+    url: arxiv('2403.01876'),
+    sourceLabel: 'arXiv 2403.01876',
+    faultModel: 'Fail-stop：GPU 或 distributed worker 故障（系統知道出錯）',
+    findings: [
+      '把 KV cache 串流複製到其他位置，故障後不必從頭重算整個 request',
+      '與 SDC 研究的差異：目標是快速恢復服務，而非資料正確性',
+    ],
+    takeaway: '研究 KV fault recovery 時可參考其系統設計。',
+  },
+  {
+    id: 'ghostserve26',
+    method: 'm-ckpt',
+    title: 'GhostServe: Erasure-coded KV Checkpointing',
+    short: 'GhostServe',
+    venue: 'MLSys',
+    year: 2026,
+    problem: 'Fail-stop 後的 KV 遺失',
+    approach: 'KV 以 RS erasure code 做 checkpoint',
+    objective: '降低備份成本',
+    verify: 'abstract',
+    url: arxiv('2605.00831'),
+    sourceLabel: 'arXiv 2605.00831',
+    findings: ['以 erasure coding 取代完整複製'],
+    caveat: '針對 fail-stop，不處理 silent error。',
+  },
+];
+
+export const gaps: Gap[] = [
+  { id: 'g-lowprec', problem: 'integrity', title: 'FP8 / FP4 KV Cache 可靠度', status: '相關研究較少', note: '量化是改善還是惡化 end-to-end 可靠度？bit 數減少 vs. 每個 bit 影響變大。' },
+  { id: 'g-scale', problem: 'integrity', title: 'Quantization Scale / Metadata', status: '尚無充分直接研究', note: 'Shared scale 一壞影響整個 group；只保護極少量 metadata 能否大幅提升可靠度？' },
+  { id: 'g-postecc', problem: 'integrity', title: 'Realistic Post-ECC Fault Model', status: '尚無充分直接研究', note: '現有研究多為 single-bit；HBM burst（16E/32E/FC/row）打 KV 的影響未知。' },
+  { id: 'g-retention', problem: 'integrity', title: 'Retention-aware Protection', status: '值得深入', note: '依保存時間、reference count、未來重用度動態分配保護。' },
+  { id: 'g-recovery', problem: 'integrity', title: 'SDC-aware Partial Recomputation', status: '值得深入', note: 'KV 可由 token history 重建，但 layer/token 相依與 rollback 使最小化 recovery cost 成為難題。' },
+];
+
+export const verifyLabel: Record<Verify, string> = {
+  read: '讀過全文',
+  abstract: '摘要',
+  unverified: '未查證',
+};
