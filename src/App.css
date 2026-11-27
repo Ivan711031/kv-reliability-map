@@ -135,3 +135,39 @@
 .dfig figcaption { font-size: 12.5px; color: var(--fg); margin-top: 6px; line-height: 1.5; }
 .dfig figcaption span { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
 .k-paper .mstats { margin-top: 8px; }
+
+/* ---------- 便條紙 ---------- */
+.mwrap { display: flex; align-items: center; }
+.side-right { flex-direction: row; } .side-left { flex-direction: row-reverse; }
+.side-bottom { flex-direction: column; } .side-top { flex-direction: column-reverse; }
+.sticky { --paper: #fff4b8; --ink: #3d3417; flex: none; position: relative; overflow: hidden; cursor: pointer;
+  background: linear-gradient(180deg, var(--paper) 0%, color-mix(in srgb, var(--paper) 88%, #e8c95a) 100%);
+  color: var(--ink); padding: 18px 14px 12px; font-size: 11.5px; line-height: 1.5; border-radius: 3px 3px 14px 3px;
+  box-shadow: 0 1px 1px rgba(0,0,0,.08), 0 8px 18px rgba(80,60,0,.18); transform: rotate(-1.2deg); transition: transform .15s ease; }
+.side-left .sticky, .side-top .sticky { transform: rotate(1.2deg); }
+.sticky:hover { transform: rotate(0) scale(1.02); }
+/* 膠帶 */
+.sticky::before { content: ""; position: absolute; top: -2px; left: 50%; width: 64px; height: 16px; transform: translateX(-50%) rotate(-2deg);
+  background: color-mix(in srgb, var(--tone) 28%, rgba(255,255,255,.55)); border-radius: 2px; }
+/* 底部淡出，提示還有更多內容 */
+.sticky::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 44px;
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--paper) 88%, #e8c95a) 60%); }
+.sticky-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.sticky-label { font-weight: 800; font-size: 12px; color: var(--tone); }
+.sticky-mat { font-size: 10px; font-weight: 700; padding: 0 7px; border-radius: 99px; color: #fff; background: var(--tone); }
+.sticky-status { margin: 0 0 5px; font-weight: 600; }
+.sticky ul { margin: 0; padding-left: 15px; } .sticky li { margin: 1px 0; }
+.sticky-more { position: absolute; right: 12px; bottom: 8px; z-index: 1; font-size: 10.5px; font-weight: 700; color: var(--tone); }
+@media (prefers-color-scheme: dark) {
+  .sticky { --paper: #3a3420; --ink: #f1e7c4; box-shadow: 0 8px 22px rgba(0,0,0,.45); }
+  .sticky::after { background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--paper) 88%, #e8c95a) 60%); }
+}
+
+/* 便條紙的側欄 */
+.maturity { margin: 8px 0 0; font-size: 13px; color: var(--muted); } .maturity b { color: var(--tone); }
+.note-status { background: color-mix(in srgb, var(--tone) 8%, var(--card)); border-left: 3px solid var(--tone); padding: 8px 12px; border-radius: 0 8px 8px 0; margin: 4px 0; }
+.links { list-style: none; padding: 0 !important; }
+.links li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.links button { font: inherit; font-weight: 700; color: var(--tone); background: none; border: none; padding: 0; cursor: pointer; text-align: left; }
+.links button:hover { text-decoration: underline; }
+.links span { display: block; font-size: 12.5px; color: var(--muted); }

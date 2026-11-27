@@ -34,7 +34,10 @@ type NodeData = {
   collapsed?: boolean;
   childCount?: number;
   dim?: boolean;
+  note?: { status: string; detail: string[]; maturity?: string };
+  side?: Side; // 便條紙貼在卡片的哪一側（朝外）
 };
+type Side = 'left' | 'right' | 'top' | 'bottom';
 type MapNode = Node<NodeData>;
 type Box = { x: number; y: number; w: number; h: number }; // x, y 為中心點
 type RadialEdgeData = { s: Box; t: Box; root: boolean };
@@ -49,6 +52,22 @@ const sizeOf = (d: NodeData) => {
   return { w: b.w, h: b.h + (d.stats?.length ? STATS_H : 0) + (d.figure ? FIG_H : 0) };
 };
 
+// 便條紙尺寸與它和卡片的間距
+const NOTE: Partial<Record<Kind, { w: number; h: number }>> = {
+  problem: { w: 280, h: 236 },
+  method: { w: 250, h: 206 },
+};
+const NOTE_GAP = 16;
+// 整個節點（卡片 + 便條紙）的外框
+const fullSizeOf = (d: NodeData) => {
+  const c = sizeOf(d);
+  const n = d.note && d.side ? NOTE[d.kind] : undefined;
+  if (!n) return c;
+  return d.side === 'left' || d.side === 'right'
+    ? { w: c.w + NOTE_GAP + n.w, h: Math.max(c.h, n.h) }
+    : { w: Math.max(c.w, n.w), h: c.h + NOTE_GAP + n.h };
+};
+
 const SIZE: Record<Kind, { w: number; h: number }> = {
   root: { w: 250, h: 112 },
   problem: { w: 270, h: 132 },
@@ -58,9 +77,29 @@ const SIZE: Record<Kind, { w: number; h: number }> = {
 };
 
 function MapNodeView({ data }: NodeProps<MapNode>) {
+  const card = <Card data={data} />;
+  const n = data.note && data.side ? NOTE[data.kind] : undefined;
+  if (!n || !data.note) return card;
+  return (
+    <div className={`mwrap side-${data.side}`} style={{ width: fullSizeOf(data).w, height: fullSizeOf(data).h, gap: NOTE_GAP }}>
+      {card}
+      <div className={`sticky t-${data.tone}`} style={{ width: n.w, height: n.h }} title="點擊看完整說明">
+        <div className="sticky-head">
+          <span className="sticky-label">現況</span>
+          {data.note.maturity && <span className="sticky-mat">{data.note.maturity}</span>}
+        </div>
+        <p className="sticky-status">{data.note.status}</p>
+        <ul>{data.note.detail.map((d) => <li key={d}>{d}</li>)}</ul>
+        <div className="sticky-more">點擊看完整說明 →</div>
+      </div>
+    </div>
+  );
+}
+
+function Card({ data }: { data: NodeData }) {
   const cls = ['mnode', `k-${data.kind}`, `t-${data.tone}`, data.related ? 'related' : '', data.dim ? 'dim' : ''].join(' ');
   return (
-    <div className={cls} style={{ width: sizeOf(data).w, height: sizeOf(data).h }}>
+    <div className={cls} style={{ width: sizeOf(data).w, height: sizeOf(data).h, flex: 'none' }}>
       {/* 連線由自訂 edge 依中心點計算，handle 只是 React Flow 需要的錨點 */}
       <Handle type="target" position={Position.Top} />
       <div className="mtitle">
@@ -135,7 +174,7 @@ const edgeTypes = { radial: RadialEdge };
 const ALL_GROUPS = [...methods.map((m) => m.id), ...problems.filter((p) => gaps.some((g) => g.problem === p.id)).map((p) => `gaps-${p.id}`)];
 
 // 放射狀版面：依葉節點數分配扇形角度，各層放在不同半徑的橢圓上（橢圓較寬，因為卡片是橫的）
-function layout(nodes: MapNode[], edges: MapEdge[], showFigs: boolean): { nodes: MapNode[]; edges: MapEdge[] } {
+function layout(nodes: MapNode[], edges: MapEdge[], showFigs: boolean, showNotes: boolean): { nodes: MapNode[]; edges: MapEdge[] } {
   const kids = new Map<string, string[]>();
   edges.forEach((e) => kids.set(e.source, [...(kids.get(e.source) ?? []), e.target]));
   const leafMemo = new Map<string, number>();
@@ -146,16 +185,27 @@ function layout(nodes: MapNode[], edges: MapEdge[], showFigs: boolean): { nodes:
   const total = leaves('root');
   const deepest = Math.max(...nodes.map((n) => (n.data.kind === 'paper' || n.data.kind === 'gap' ? 3 : 0)));
   // 外圈依葉節點數放大，確保每個葉節點分到足夠弧長
-  const outer = Math.max(820, (total * (showFigs ? 310 : 205)) / (2 * Math.PI) / 0.8);
-  const RY = [0, 300, deepest ? Math.max(560, outer * 0.55) : 620, outer];
+  // 有便條紙時各圈要再往外推，留出便條紙的空間
+  // 依最擠的扇形（每個葉節點分到的角度最小者）反推外圈半徑，確保相鄰卡片不重疊
+  const w0 = (c: string) => Math.max(leaves(c), 2.5, total / 5);
+  const rootKids = kids.get('root') ?? [];
+  const sumW0 = rootKids.reduce((a, c) => a + w0(c), 0) || 1;
+  const minAngle = Math.min(...rootKids.map((c) => ((2 * Math.PI * w0(c)) / sumW0) / leaves(c)), 2 * Math.PI / Math.max(total, 1));
+  const spacing = showFigs ? 380 : 240;
+  const outer = Math.max(showNotes ? 1150 : 820, spacing / minAngle);
+  const ring2 = showNotes ? 720 : 620;
+  const RY = [0, 300, deepest ? Math.max(showNotes ? 720 : 560, outer * 0.6) : ring2, outer];
   const RX = RY.map((r, i) => r * (i === 3 ? 1.6 : 1.45));
 
   const pos = new Map<string, { x: number; y: number }>();
+  const angle = new Map<string, number>();
   const place = (id: string, a0: number, a1: number, depth: number) => {
     const a = (a0 + a1) / 2;
+    angle.set(id, a);
     pos.set(id, { x: RX[depth] * Math.cos(a), y: RY[depth] * Math.sin(a) });
     const cs = kids.get(id) ?? [];
-    const weight = (c: string) => (depth === 0 ? Math.max(leaves(c), 2.5) : leaves(c));
+    // 第一層每個問題至少分到 1/5 圈，避免小領域擠在一起、便條紙互相重疊
+    const weight = (c: string) => (depth === 0 ? Math.max(leaves(c), 2.5, total / 5) : leaves(c));
     const sum = cs.reduce((acc, c) => acc + weight(c), 0);
     let cur = a0;
     for (const c of cs) {
@@ -166,18 +216,33 @@ function layout(nodes: MapNode[], edges: MapEdge[], showFigs: boolean): { nodes:
   };
   // 第一個問題（Data Integrity，通常最大）置中在右側
   const first = kids.get('root')?.[0];
-  const firstW = first ? Math.max(leaves(first), 2.5) : 1;
-  const allW = (kids.get('root') ?? []).reduce((a, c) => a + Math.max(leaves(c), 2.5), 0) || 1;
+  const firstW = first ? Math.max(leaves(first), 2.5, total / 5) : 1;
+  const allW = (kids.get('root') ?? []).reduce((a, c) => a + Math.max(leaves(c), 2.5, total / 5), 0) || 1;
   const startA = -Math.PI * (firstW / allW);
   place('root', startA, startA + 2 * Math.PI, 0);
 
-  const dataOf = new Map(nodes.map((n) => [n.id, n.data]));
+  // 便條紙貼在朝外的那一側：靠左右的節點貼左右，靠上下的節點貼上下
+  const sideOf = (a: number): Side => {
+    const c = Math.cos(a), si = Math.sin(a);
+    if (Math.abs(c) > 0.5) return c > 0 ? 'right' : 'left';
+    return si > 0 ? 'bottom' : 'top';
+  };
+  const withSide = nodes.map((n) => (n.data.note ? { ...n, data: { ...n.data, side: sideOf(angle.get(n.id) ?? 0) } } : n));
+
+  const dataOf = new Map(withSide.map((n) => [n.id, n.data]));
   const box = (id: string): Box => ({ ...pos.get(id)!, ...sizeOf(dataOf.get(id)!) });
   return {
-    nodes: nodes.map((n) => {
+    nodes: withSide.map((n) => {
+      // 卡片中心放在計算出的位置，便條紙往外延伸
       const p = pos.get(n.id)!;
-      const sz = sizeOf(n.data);
-      return { ...n, position: { x: p.x - sz.w / 2, y: p.y - sz.h / 2 } };
+      const c = sizeOf(n.data);
+      const f = fullSizeOf(n.data);
+      let x = p.x - f.w / 2, y = p.y - f.h / 2;
+      if (n.data.side === 'right') x = p.x - c.w / 2;
+      if (n.data.side === 'left') x = p.x + c.w / 2 - f.w;
+      if (n.data.side === 'bottom') y = p.y - c.h / 2;
+      if (n.data.side === 'top') y = p.y + c.h / 2 - f.h;
+      return { ...n, position: { x, y } };
     }),
     edges: edges.map((e) => ({
       ...e,
@@ -186,14 +251,15 @@ function layout(nodes: MapNode[], edges: MapEdge[], showFigs: boolean): { nodes:
   };
 }
 
-type Selected = { type: 'paper'; item: Paper } | { type: 'gap'; item: Gap } | null;
+type Selected = { type: 'paper'; item: Paper } | { type: 'gap'; item: Gap } | { type: 'note'; id: string } | null;
 
 function Flow() {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(ALL_GROUPS));
-  const [focus, setFocus] = useState<string | null>(null);
+  const [focus, setFocus] = useState<string | null>('root'); // 一開始聚焦在第一層，便條紙才看得清楚
   const [showRelated, setShowRelated] = useState(true);
   const [showGaps, setShowGaps] = useState(true);
   const [showFigs, setShowFigs] = useState(true);
+  const [showNotes, setShowNotes] = useState(true);
   const [query, setQuery] = useState('');
   const [panelOpen, setPanelOpen] = useState(() => typeof window === 'undefined' || window.innerWidth > 600);
   const [selected, setSelected] = useState<Selected>(null);
@@ -218,7 +284,7 @@ function Flow() {
       const isCol = isCollapsed(pr.id) && !methods.some((m) => m.problem === pr.id && hits.has(m.id));
       ns.push({
         id: pr.id, type: 'map', position: { x: 0, y: 0 },
-        data: { kind: 'problem', tone: pr.id, title: `${pr.title}　${pr.subtitle}`, sub: pr.question, lines: [['方法', pr.approaches]], collapsed: isCol, childCount: ms.length + gs.length },
+        data: { kind: 'problem', tone: pr.id, title: `${pr.title}　${pr.subtitle}`, sub: pr.question, lines: [['方法', pr.approaches]], collapsed: isCol, childCount: ms.length + gs.length, note: showNotes ? { status: pr.status, detail: pr.detail, maturity: pr.maturity } : undefined },
       });
       edge('root', pr.id, pr.id);
       if (isCol) continue;
@@ -228,7 +294,7 @@ function Flow() {
         const mCol = isCollapsed(m.id);
         ns.push({
           id: m.id, type: 'map', position: { x: 0, y: 0 },
-          data: { kind: 'method', tone: pr.id, title: m.title, sub: m.note, related: m.related, collapsed: mCol, childCount: ps.length },
+          data: { kind: 'method', tone: pr.id, title: m.title, sub: m.note, related: m.related, collapsed: mCol, childCount: ps.length, note: showNotes ? { status: m.status, detail: m.detail } : undefined },
         });
         edge(pr.id, m.id, pr.id, m.related);
         if (mCol) continue;
@@ -255,18 +321,20 @@ function Flow() {
         }
       }
     }
-    return layout(ns, es, showFigs);
-  }, [collapsed, showRelated, showGaps, showFigs, query]);
+    return layout(ns, es, showFigs, showNotes);
+  }, [collapsed, showRelated, showGaps, showFigs, showNotes, query]);
 
   useEffect(() => {
     const t = setTimeout(() => {
       // 展開某群組時只聚焦在它和它的子節點，避免整張圖縮到看不清
       const ids = focus ? [focus, ...edges.filter((e) => e.source === focus).map((e) => e.target)] : null;
-      fitView({ duration: 400, padding: 0.12, maxZoom: 1.1, nodes: ids && ids.length > 1 ? ids.map((id) => ({ id })) : undefined });
-    }, 30);
+      // 左側留出工具列的寬度
+      const left = panelOpen && window.innerWidth > 600 ? 380 : 40;
+      fitView({ duration: 400, padding: { top: '40px', bottom: '40px', right: '40px', left: `${left}px` }, maxZoom: 1.1, nodes: ids && ids.length > 1 ? ids.map((id) => ({ id })) : undefined });
+    }, 150);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [collapsed, showRelated, showGaps, showFigs, focus, fitView]);
+  }, [collapsed, showRelated, showGaps, showFigs, showNotes, focus, fitView]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setSelected(null);
@@ -274,7 +342,11 @@ function Flow() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const onNodeClick = useCallback((_: unknown, n: MapNode) => {
+  const onNodeClick = useCallback((ev: React.MouseEvent, n: MapNode) => {
+    if ((ev.target as HTMLElement).closest('.sticky')) {
+      setSelected({ type: 'note', id: n.id });
+      return;
+    }
     if (n.data.kind === 'paper') {
       const p = papers.find((x) => x.id === n.id);
       if (p) setSelected({ type: 'paper', item: p });
@@ -320,16 +392,17 @@ function Flow() {
             <button className="tb-toggle" onClick={() => setPanelOpen((v) => !v)} aria-label={panelOpen ? '收起工具列' : '展開工具列'}>{panelOpen ? '−' : '☰'}</button>
           </div>
           {panelOpen && (<>
-          <p className="hint">問題 → 方法 → 論文 → 點擊論文看細節。點擊問題或方法可收合。</p>
+          <p className="hint">問題 → 方法 → 論文。點擊問題或方法展開 / 收合，點擊便條紙或論文看詳細說明。</p>
           <input placeholder="搜尋論文、會議、方法…" value={query} onChange={(e) => setQuery(e.target.value)} />
           <div className="btns">
             <button onClick={() => { setCollapsed(new Set()); setFocus(null); }}>全部展開</button>
-            <button onClick={() => { setCollapsed(new Set(ALL_GROUPS)); setFocus(null); }}>收合到方法層</button>
+            <button onClick={() => { setCollapsed(new Set(ALL_GROUPS)); setFocus('root'); }}>收合到方法層</button>
           </div>
           <div className="toggles">
             <label><input type="checkbox" checked={showRelated} onChange={(e) => setShowRelated(e.target.checked)} /> 顯示非 KV 專用的相關工作</label>
             <label><input type="checkbox" checked={showGaps} onChange={(e) => setShowGaps(e.target.checked)} /> 顯示研究缺口</label>
             <label><input type="checkbox" checked={showFigs} onChange={(e) => setShowFigs(e.target.checked)} /> 顯示論文圖表縮圖</label>
+            <label><input type="checkbox" checked={showNotes} onChange={(e) => setShowNotes(e.target.checked)} /> 顯示便條紙（各領域說明與現況）</label>
           </div>
           <div className="legend">
             <span className="badge b-read">讀過全文</span>
@@ -339,12 +412,47 @@ function Flow() {
           </>)}
         </Panel>
       </ReactFlow>
-      {selected && <Drawer sel={selected} onClose={() => setSelected(null)} />}
+      {selected && <Drawer sel={selected} onClose={() => setSelected(null)} onSelect={setSelected} />}
     </div>
   );
 }
 
-function Drawer({ sel, onClose }: { sel: NonNullable<Selected>; onClose: () => void }) {
+function Drawer({ sel, onClose, onSelect }: { sel: NonNullable<Selected>; onClose: () => void; onSelect: (s: Selected) => void }) {
+  if (sel.type === 'note') {
+    const pr = problems.find((x) => x.id === sel.id);
+    const m = methods.find((x) => x.id === sel.id);
+    const tone = pr?.id ?? m?.problem;
+    const parent = m ? problems.find((x) => x.id === m.problem) : undefined;
+    const children = pr ? methods.filter((x) => x.problem === pr.id) : [];
+    const ps = m ? papers.filter((x) => x.method === m.id) : [];
+    return (
+      <aside className={`drawer t-${tone}`}>
+        <button className="close" onClick={onClose} aria-label="關閉">×</button>
+        <div className="kicker">{pr ? '第一層 · 研究問題' : `第二層 · 方法（${parent?.title}）`}</div>
+        <h2>{pr ? `${pr.title}　${pr.subtitle}` : m?.title}</h2>
+        <p className="meta">{pr ? pr.question : m?.note}</p>
+        {pr && <p className="maturity">研究成熟度：<b>{pr.maturity}</b></p>}
+        <h3>現況</h3>
+        <p className="note-status">{pr?.status ?? m?.status}</p>
+        <h3>詳細內容</h3>
+        <ul>{(pr?.detail ?? m?.detail ?? []).map((d) => <li key={d}>{d}</li>)}</ul>
+        {pr && (<>
+          <h3>主要方法</h3>
+          <ul className="links">{children.map((c) => (
+            <li key={c.id}><button onClick={() => onSelect({ type: 'note', id: c.id })}>{c.title}</button><span>{c.note}</span></li>
+          ))}</ul>
+          <h3>常用研究手段</h3>
+          <p>{pr.approaches}</p>
+        </>)}
+        {m && ps.length > 0 && (<>
+          <h3>代表論文</h3>
+          <ul className="links">{ps.map((p) => (
+            <li key={p.id}><button onClick={() => onSelect({ type: 'paper', item: p })}>{p.short} — {p.venue} {p.year}</button><span>{p.objective}</span></li>
+          ))}</ul>
+        </>)}
+      </aside>
+    );
+  }
   if (sel.type === 'gap') {
     const g = sel.item;
     return (

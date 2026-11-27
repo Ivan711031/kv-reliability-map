@@ -10,6 +10,9 @@ export interface Problem {
   subtitle: string;
   question: string;
   approaches: string;
+  maturity: string; // 研究成熟度
+  status: string; // 現況（便條紙標題下的一句話）
+  detail: string[]; // 詳細內容
 }
 
 export interface Method {
@@ -18,6 +21,8 @@ export interface Method {
   title: string;
   note: string;
   related?: boolean; // 非 KV 專用、但方法相近的相關工作
+  status: string;
+  detail: string[];
 }
 
 export interface Stat {
@@ -65,6 +70,15 @@ export const problems: Problem[] = [
     subtitle: '資料完整性',
     question: 'KV Cache 裡面的數值出錯了怎麼辦？',
     approaches: 'Fault Injection、ECC、Checksum',
+    maturity: '快速發展',
+    status: '研究最活躍。BF16 的 bit / layer / task 層級特性分析與 checksum 都已有直接研究；FP8/FP4、量化 metadata、post-ECC burst 模型仍是空白。',
+    detail: [
+      '對象：存在 HBM、SRAM、offload 中的 K / V 數值，以及量化 KV 的 scale 等 metadata',
+      '威脅：soft error、HBM burst / row 故障、PD 分離傳輸錯誤',
+      'KV 是 write-once-read-many：一個錯誤會在之後每一步 decode 被重複讀到',
+      'Shared prefix cache 讓一個壞 block 同時影響多個 request',
+      'KV 可由 token history 重算，提供其他資料沒有的恢復手段',
+    ],
   },
   {
     id: 'safety',
@@ -72,6 +86,14 @@ export const problems: Problem[] = [
     subtitle: '記憶體安全性',
     question: '推論框架錯誤地管理 KV Cache 怎麼辦？',
     approaches: 'Runtime Checking、Memory Safety Verification',
+    maturity: '新興',
+    status: '剛起步。KVGuard（2026-11）是第一個系統性的 KV runtime checker；PD 分離下的 RDMA slot 重用問題已在 SGLang 實際發生。',
+    detail: [
+      '對象：PagedAttention 的 block table、reference count、slot 配置等 metadata，而不是 KV 數值本身',
+      '威脅：serving 框架 bug 造成 use-after-free、讀到未初始化 block、寫入唯讀 block、寫錯 request 的 slot',
+      '後果和 SDC 類似：輸出通順但錯誤，而且硬體 ECC 完全看不到',
+      '研究 data corruption 時必須先排除這類 metadata 錯誤',
+    ],
   },
   {
     id: 'availability',
@@ -79,23 +101,31 @@ export const problems: Problem[] = [
     subtitle: '服務可用性',
     question: 'GPU 或推論節點故障，KV Cache 遺失怎麼辦？',
     approaches: 'Replication、Checkpointing、Recovery',
+    maturity: '相對成熟',
+    status: '相對成熟。從 DéjàVu（2024）的完整複製，演進到 GhostServe（2026）的 erasure coding；兩者都只處理 fail-stop，不處理 silent corruption。',
+    detail: [
+      '對象：GPU 或節點 fail-stop 時遺失的 KV cache（系統知道出錯）',
+      '目標：不必從頭重算 request，縮短 recovery 時間，並降低平時的備份開銷',
+      '手段：KV replication / streaming、erasure-coded checkpoint、部分重算',
+      '可借鏡處：SDC 偵測到之後，也需要同樣的 KV 恢復機制',
+    ],
   },
 ];
 
 export const methods: Method[] = [
   // Data Integrity
-  { id: 'm-fi', problem: 'integrity', title: 'Fault Injection 特性分析', note: '量化 bit flip 對輸出、任務正確性與跨 request 的影響' },
-  { id: 'm-detect', problem: 'integrity', title: 'Checksum 偵測', note: '在讀取或排程時驗證 KV block 是否被破壞' },
-  { id: 'm-ecc', problem: 'integrity', title: '選擇性 / 分級保護', note: '依 bit、layer、token 重要性配置不同強度的保護' },
-  { id: 'm-prevent', problem: 'integrity', title: '硬體預防（refresh）', note: '降低 eDRAM retention error 的發生率' },
-  { id: 'm-dnnecc', problem: 'integrity', title: 'DNN 記憶體近似 ECC', note: '非 KV 專用：weights / tensors 的語意化 ECC', related: true },
-  { id: 'm-attn', problem: 'integrity', title: 'Attention 內 ABFT / 值域限制', note: '非 KV 專用：針對計算錯誤，而非儲存中的 KV', related: true },
+  { id: 'm-fi', problem: 'integrity', title: 'Fault Injection 特性分析', note: '量化 bit flip 對輸出、任務正確性與跨 request 的影響' , status: '已有多篇直接研究。共識是 exponent 高位最危險；但平均而言 KV 比 weights 耐錯（LLMFI），關鍵在尾端風險。', detail: ['在 vLLM / PyTorch 對 KV 注入 bit flip，觀察輸出改變、任務正確性與跨 request 擴散', '指標從 token mismatch、PPL，逐漸改成 task-level correctness', '尚缺：FP8/FP4 KV、量化 scale、HBM burst 等實際故障模式'] },
+  { id: 'm-detect', problem: 'integrity', title: 'Checksum 偵測', note: '在讀取或排程時驗證 KV block 是否被破壞' , status: '只有 Yamamoto & Matsuura 的軟體 block checksum；只偵測不修復，粒度粗。', detail: ['KV block 寫入時計算 checksum，讀取或排程重用時驗證', 'KV 寫一次讀多次，checksum 成本可以攤提', '尚缺：token / element 粒度、偵測後的修復動作、硬體實作'] },
+  { id: 'm-ecc', problem: 'integrity', title: '選擇性 / 分級保護', note: '依 bit、layer、token 重要性配置不同強度的保護' , status: 'Layer-selective ECC（APCCAS\'26）與 CIM token-aware 保護已出現；runtime 動態調整與量化 KV 尚未涵蓋。', detail: ['依 bit 位置、layer、token 重要性（attention sink、最近 token）分配保護強度', '目標：用遠低於全面 ECC 的成本，換到大部分的可靠度', '可延伸：依 retention time、reference count、重用頻率動態分配'] },
+  { id: 'm-prevent', problem: 'integrity', title: '硬體預防（refresh）', note: '降低 eDRAM retention error 的發生率' , status: 'Kelle（MICRO\'25）是代表；只預防，沒有偵測或修復。', detail: ['針對 eDRAM 等需要 refresh 的記憶體', '重要 token 與 MSB 刷新得較勤，從源頭降低 retention error', '代價是 refresh 能耗，需要和能效一起權衡'] },
+  { id: 'm-dnnecc', problem: 'integrity', title: 'DNN 記憶體近似 ECC', note: '非 KV 專用：weights / tensors 的語意化 ECC', related: true , status: '硬體 ECC 研究很成熟（RangeGuard、UEP、REACH），但都沒有專門處理 KV。', detail: ['針對 DNN weights / tensors 的語意化或近似 ECC：保護數值範圍、bit-plane，或依資料型別分級', '都在儲存端運作，沒有利用 KV 在 attention 中的角色', '可借用：data-type tag、range 代表值修正、exponent bit-plane 強保護'] },
+  { id: 'm-attn', problem: 'integrity', title: 'Attention 內 ABFT / 值域限制', note: '非 KV 專用：針對計算錯誤，而非儲存中的 KV', related: true , status: '針對計算錯誤已很成熟；用 attention 端訊號偵測「儲存中」的 KV 錯誤尚無人做。', detail: ['在 attention kernel 內用 checksum（ABFT）或值域限制，偵測並修正計算錯誤', '偵測訊號（極端 score、超範圍值、INF/NaN）可借來偵測儲存中的 KV 錯誤', '差異：計算錯誤是一次性的，儲存錯誤會在每一步 decode 重複出現'] },
   // Memory Safety
-  { id: 'm-runtime', problem: 'safety', title: 'Runtime KV Safety Checking', note: '檢查 block 釋放、未初始化讀取、越界存取' },
-  { id: 'm-isolation', problem: 'safety', title: 'Transfer / Slot 隔離', note: 'PD 分離傳輸時避免 KV 被寫到別的 request' },
+  { id: 'm-runtime', problem: 'safety', title: 'Runtime KV Safety Checking', note: '檢查 block 釋放、未初始化讀取、越界存取' , status: 'KVGuard 抓到 29/29 個歷史 bug 和 8 個新 bug，vLLM TPOT 開銷只有 3%。', detail: ['在 serving 框架中追蹤每個 KV block 的生命週期與存取權限，攔截非法存取', '類似 GPU 版 sanitizer，但依 KV 語意設計，開銷遠低於通用工具', '涵蓋 vLLM 與 SGLang'] },
+  { id: 'm-isolation', problem: 'safety', title: 'Transfer / Slot 隔離', note: 'PD 分離傳輸時避免 KV 被寫到別的 request' , status: '目前只有框架層級的修補（SGLang 2026-10），尚無學術研究。', detail: ['PD 分離時，KV 經 RDMA 從 prefill 節點傳到 decode 節點', 'Request 中止後若傳輸仍在進行，殘留寫入可能落到已被重用的 slot', '需要讓 slot 生命週期與傳輸完成同步；長 context 時風險更高'] },
   // Service Availability
-  { id: 'm-replica', problem: 'availability', title: 'KV Replication / Streaming', note: '把 KV 串流備份到別處，故障時接續推論' },
-  { id: 'm-ckpt', problem: 'availability', title: 'Erasure-coded Checkpoint', note: '用 RS 編碼降低備份 KV 的成本' },
+  { id: 'm-replica', problem: 'availability', title: 'KV Replication / Streaming', note: '把 KV 串流備份到別處，故障時接續推論' , status: 'DéjàVu 為代表；完整複製成本高，後續研究轉向編碼。', detail: ['把 KV 持續串流到 CPU 記憶體或其他節點，故障時從副本接續', '也可順便做 prompt / token 分離與 microbatch swapping', '代價：網路頻寬與記憶體開銷'] },
+  { id: 'm-ckpt', problem: 'availability', title: 'Erasure-coded Checkpoint', note: '用 RS 編碼降低備份 KV 的成本' , status: 'GhostServe（MLSys\'26）讓 checkpoint 延遲降 2.7×、recovery 延遲降 2.1×。', detail: ['以 erasure code 產生 parity shard 取代完整複製，故障時由 parity 重建遺失的 KV', '以 token chunk 為粒度，配合部分重算做混合恢復', '需要把浮點 KV 視為整數處理，才能套用 XOR / RS 編碼'] },
 ];
 
 export const papers: Paper[] = [
