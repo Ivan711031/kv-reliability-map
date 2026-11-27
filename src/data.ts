@@ -20,6 +20,11 @@ export interface Method {
   related?: boolean; // 非 KV 專用、但方法相近的相關工作
 }
 
+export interface Stat {
+  v: string; // 數值
+  l: string; // 說明
+}
+
 export interface Paper {
   id: string;
   method: string;
@@ -31,6 +36,7 @@ export interface Paper {
   approach: string;
   objective: string;
   verify: Verify;
+  stats?: Stat[]; // 卡片上顯示的關鍵數據（1–3 項）
   url: string;
   sourceLabel: string;
   // 點擊展開
@@ -104,6 +110,7 @@ export const papers: Paper[] = [
     approach: 'vLLM prefix cache 注錯 + 排程時 checksum',
     objective: '揭露錯誤持續累積與跨 request 擴散',
     verify: 'abstract',
+    stats: [{ v: '13 / 16', l: 'BF16 bit 位置可造成靜默錯誤輸出' }, { v: '跨 request', l: '錯誤持續擴散到共用 prefix 的請求' }],
     url: arxiv('2604.17249'),
     sourceLabel: 'arXiv 2604.17249',
     faultModel: 'BF16 KV block 的 single-bit flip（software injection），注入在 vLLM 共用的 prefix cache block',
@@ -127,6 +134,7 @@ export const papers: Paper[] = [
     approach: 'vLLM + Qwen3-8B，shared KV software FI',
     objective: '建立 task-level 的 SDC 衡量',
     verify: 'abstract',
+    stats: [{ v: '59–60%', l: 'TriviaQA：輸出改變後答錯' }, { v: '1.9–2.3%', l: 'MBPP+：輸出改變後答錯' }],
     url: arxiv('2611.22243'),
     sourceLabel: 'arXiv 2611.22243（2026-11-17）',
     faultModel: 'Shared KV block 的 bit flip，比較 Mantissa MSB 與 Sign bit',
@@ -149,6 +157,7 @@ export const papers: Paper[] = [
     approach: 'LLMFI 注錯框架，3 LLM × 13 任務',
     objective: '系統性歸納錯誤傳播規律',
     verify: 'read',
+    stats: [{ v: '0.23–0.78', l: 'KV 注錯的準確率下降（分）' }, { v: '3 × 13', l: 'LLM × 任務' }, { v: '17', l: '錯誤傳播發現' }],
     url: arxiv('2606.02430'),
     sourceLabel: 'arXiv 2606.02430',
     faultModel: '對 GPU 記憶體中的 weights / activation / KV 注入 bit flip',
@@ -171,12 +180,13 @@ export const papers: Paper[] = [
     approach: '大規模 bit-flip 實驗，含生成任務',
     objective: 'End-to-end LLM 可靠度特性',
     verify: 'read',
-    url: scholar('Demystifying the Resilience of Large Language Model Inference: An End-to-End Perspective'),
-    sourceLabel: 'SC 2025（ACM）',
+    url: 'https://doi.org/10.1145/3712285.3759803',
+    sourceLabel: 'SC 2025 · DOI 10.1145/3712285.3759803',
     faultModel: '假設 GPU registers、cache、memory 都有 ECC 保護（post-ECC 觀點）',
     findings: [
       'Aggregate accuracy 會掩蓋生成文字品質的退化',
       '推理、CoT、MoE 模型更脆弱',
+      'SC\'25 投影片的結論之一：量化模型較耐錯',
     ],
     takeaway: '若平台有 HBM ECC（如 H200），軟體注入 single-bit flip 不能直接等同實際 HBM soft error，fault model 要明確區分 No-ECC 與 Post-ECC。',
   },
@@ -208,6 +218,7 @@ export const papers: Paper[] = [
     approach: 'vLLM 排程時驗證 block checksum',
     objective: '低成本偵測 single-bit corruption',
     verify: 'abstract',
+    stats: [{ v: '100%', l: '單一 bit corruption 偵測率（實驗條件）' }, { v: '低', l: '額外成本' }],
     url: arxiv('2604.17249'),
     sourceLabel: 'arXiv 2604.17249',
     findings: [
@@ -228,6 +239,7 @@ export const papers: Paper[] = [
     approach: '依 attention sink / entropy 選 layer 配 ECC',
     objective: '同成本下降低輸出劣化',
     verify: 'abstract',
+    stats: [{ v: '−34.1%', l: 'KL divergence 劣化（vs. bit-position ECC）' }, { v: '25%', l: '記憶體開銷' }],
     url: scholar('Layer-Selective ECC Allocation for BF16 KV Cache Reliability in LLM Inference'),
     sourceLabel: 'APCCAS 2026 accepted abstract',
     faultModel: 'BF16 KV cache bit flip；同時考慮 bit-level 與 layer-level sensitivity',
@@ -250,6 +262,7 @@ export const papers: Paper[] = [
     approach: 'Sink 與最近 token 走高精度數位路徑',
     objective: 'Token-aware 保護',
     verify: 'abstract',
+    stats: [{ v: '33.91→11.95', l: '噪聲下的 PPL' }],
     url: arxiv('2607.29076'),
     sourceLabel: 'arXiv 2607.29076',
     faultModel: '類比 CIM 噪聲（非 bit flip）',
@@ -268,6 +281,7 @@ export const papers: Paper[] = [
     approach: '高分 token 與 MSB 更頻繁 refresh',
     objective: 'Edge 加速器的能效與可靠度',
     verify: 'abstract',
+    stats: [{ v: '<0.1', l: 'PPL 增加（BER < 1e-3）' }, { v: '3.9×', l: '加速' }, { v: '4.5×', l: '省能' }],
     url: arxiv('2510.16040'),
     sourceLabel: 'arXiv 2510.16040',
     faultModel: 'eDRAM retention error',
@@ -289,6 +303,7 @@ export const papers: Paper[] = [
     approach: 'ECC 保護 Range ID，跨範圍錯誤換代表值',
     objective: '在 HBM sideband 預算內做有界近似修正',
     verify: 'read',
+    stats: [{ v: '1e-7', l: '可容忍 BER（Llama-3.1-8B）' }, { v: '1e-10', l: '未保護即崩潰的 BER' }, { v: '−0.008%', l: 'IPC 影響' }],
     url: arxiv('2605.04563'),
     sourceLabel: 'arXiv 2605.04563',
     faultModel: 'Post-on-die-ECC；SE / DAE / 16E / 32E 比例取自 Chung MICRO\'25',
@@ -310,6 +325,7 @@ export const papers: Paper[] = [
     approach: 'Per-cacheline data-type tag 選保護等級',
     objective: '降低 ECC 成本',
     verify: 'abstract',
+    stats: [{ v: '37.5–62.5%', l: 'ECC 成本節省' }],
     url: arxiv('2607.19623'),
     sourceLabel: 'arXiv 2607.19623',
     findings: ['依 bit 位置分級 ECC，省下 37.5–62.5% ECC 成本'],
@@ -326,6 +342,7 @@ export const papers: Paper[] = [
     approach: 'Inner RS(36,32) + 長跨度 outer RS',
     objective: '容忍 raw BER 約 1e-3',
     verify: 'abstract',
+    stats: [{ v: '~1e-3', l: '可容忍 raw BER' }],
     url: arxiv('2512.18152'),
     sourceLabel: 'arXiv 2512.18152 / 2609.10861',
     findings: [
@@ -346,9 +363,13 @@ export const papers: Paper[] = [
     approach: 'Tensor checksum + SNVR 值域限制',
     objective: '推論 attention 的容錯',
     verify: 'abstract',
+    stats: [{ v: '13.9%', l: '平均容錯開銷' }, { v: '3.69–7.56×', l: '快於 decoupled 容錯方法' }],
     url: arxiv('2504.02211'),
     sourceLabel: 'arXiv 2504.02211',
-    findings: ['在推論 attention kernel 內做 selective neuron value restriction'],
+    findings: [
+      '在推論 attention kernel 內做 selective neuron value restriction',
+      '平均容錯開銷 13.9%，比 decoupled 容錯方法快 3.69–7.56×',
+    ],
     caveat: '針對計算錯誤，GPU 軟體實作，不處理儲存中的 KV。',
   },
   {
@@ -362,9 +383,14 @@ export const papers: Paper[] = [
     approach: '離線 profile 邊界，超出或 INF/NaN 設為 0',
     objective: '低成本容錯',
     verify: 'abstract',
+    stats: [{ v: '≈0%', l: 'faulty inference 比例' }, { v: '81.6→86.9', l: 'AP50 恢復（DINO-DETR, KITTI）' }],
     url: arxiv('2406.03229'),
     sourceLabel: 'arXiv 2406.03229',
-    findings: ['「Attention 內超範圍就清零」最接近的前作'],
+    findings: [
+      '「Attention 內超範圍就清零」最接近的前作',
+      'Faulty inference 降到約 0%；DINO-DETR（KITTI）AP50 在 weight fault 下由 86.9 掉到 81.6，加上 Global Clipper 後恢復原值',
+      'Lite-DETR 上需改用 Global Hybrid Clipper（activation 用 Clipper、self-attention linear 用 Ranger）',
+    ],
     caveat: '針對 ViT、activation、計算錯誤，軟體實作。',
   },
   {
@@ -378,6 +404,7 @@ export const papers: Paper[] = [
     approach: 'QKᵀ→softmax→V 單一 online checksum',
     objective: '硬體層級偵測',
     verify: 'abstract',
+    stats: [{ v: '+5.3%', l: '面積開銷' }],
     url: arxiv('2507.16676'),
     sourceLabel: 'arXiv 2507.16676',
     findings: ['面積 +5.3%'],
@@ -395,6 +422,7 @@ export const papers: Paper[] = [
     approach: 'PagedAttention runtime safety checker',
     objective: '偵測 use-after-free、未初始化讀取等',
     verify: 'abstract',
+    stats: [{ v: '29 / 29', l: '歷史 KV bug 覆蓋' }, { v: '8', l: '新發現 bug' }, { v: '3.0%', l: 'vLLM TPOT 開銷' }],
     url: arxiv('2611.06138'),
     sourceLabel: 'arXiv 2611.06138（2026-11-04）',
     faultModel: '軟體錯誤（metadata corruption），不是硬體 bit flip',
@@ -437,11 +465,14 @@ export const papers: Paper[] = [
     approach: 'KV cache replication & streaming',
     objective: 'Fast inference recovery',
     verify: 'abstract',
+    stats: [{ v: '2×', l: '吞吐量（vs. FasterTransformer，無故障）' }, { v: '1.54×', l: '故障下 microbatch 延遲降低' }],
     url: arxiv('2403.01876'),
     sourceLabel: 'arXiv 2403.01876',
     faultModel: 'Fail-stop：GPU 或 distributed worker 故障（系統知道出錯）',
     findings: [
       '把 KV cache 串流複製到其他位置，故障後不必從頭重算整個 request',
+      '無故障時，pipeline parallel 吞吐量最高為 FasterTransformer 的 2×；microbatch swapping 最高再提升 1.8×',
+      '發生故障時，microbatch 延遲比非容錯系統低 1.54×',
       '與 SDC 研究的差異：目標是快速恢復服務，而非資料正確性',
     ],
     takeaway: '研究 KV fault recovery 時可參考其系統設計。',
@@ -457,9 +488,14 @@ export const papers: Paper[] = [
     approach: 'KV 以 RS erasure code 做 checkpoint',
     objective: '降低備份成本',
     verify: 'abstract',
+    stats: [{ v: '2.7×', l: 'checkpoint 延遲降低' }, { v: '2.1×', l: 'recovery 延遲降低' }],
     url: arxiv('2605.00831'),
     sourceLabel: 'arXiv 2605.00831',
-    findings: ['以 erasure coding 取代完整複製'],
+    findings: [
+      '只在 host memory 存 erasure-coded parity shard，不做完整複製；GPU kernel 支援 XOR、RDP、Reed-Solomon',
+      '以 token chunk 為粒度保護，混合恢復：最前段重算、其餘由 parity 重建',
+      'Checkpoint 延遲最多降低 2.7×、recovery 延遲最多降低 2.1×（實作於 SGLang）',
+    ],
     caveat: '針對 fail-stop，不處理 silent error。',
   },
 ];

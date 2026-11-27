@@ -28,6 +28,7 @@ type NodeData = {
   sub?: string;
   lines?: [string, string][];
   badge?: string;
+  stats?: { v: string; l: string }[];
   related?: boolean;
   collapsed?: boolean;
   childCount?: number;
@@ -42,7 +43,7 @@ const SIZE: Record<Kind, { w: number; h: number }> = {
   root: { w: 250, h: 112 },
   problem: { w: 270, h: 132 },
   method: { w: 240, h: 100 },
-  paper: { w: 310, h: 132 },
+  paper: { w: 330, h: 196 },
   gap: { w: 250, h: 68 },
 };
 
@@ -66,6 +67,20 @@ function MapNodeView({ data }: NodeProps<MapNode>) {
             </div>
           ))}
         </dl>
+      )}
+      {data.kind === 'paper' && (
+        data.stats?.length ? (
+          <div className="mstats">
+            {data.stats.map((st) => (
+              <div key={st.l} className="stat">
+                <b>{st.v}</b>
+                <span>{st.l}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="mstats empty">尚無可引用的量化數據（點擊看質性發現）</div>
+        )
       )}
       {data.childCount !== undefined && data.childCount > 0 && (
         <div className="mtoggle">{data.collapsed ? `＋ 展開 ${data.childCount} 項` : '－ 收合'}</div>
@@ -120,7 +135,7 @@ function layout(nodes: MapNode[], edges: MapEdge[]): { nodes: MapNode[]; edges: 
   const total = leaves('root');
   const deepest = Math.max(...nodes.map((n) => (n.data.kind === 'paper' || n.data.kind === 'gap' ? 3 : 0)));
   // 外圈依葉節點數放大，確保每個葉節點分到足夠弧長
-  const outer = Math.max(820, (total * 175) / (2 * Math.PI) / 0.8);
+  const outer = Math.max(820, (total * 205) / (2 * Math.PI) / 0.8);
   const RY = [0, 300, deepest ? Math.max(560, outer * 0.55) : 620, outer];
   const RX = RY.map((r, i) => r * (i === 3 ? 1.6 : 1.45));
 
@@ -208,7 +223,7 @@ function Flow() {
           ns.push({
             id: p.id, type: 'map', position: { x: 0, y: 0 },
             data: {
-              kind: 'paper', tone: pr.id, title: `${p.short} — ${p.venue} ${p.year}`, badge: p.verify, related: m.related, dim: !match(p),
+              kind: 'paper', tone: pr.id, title: `${p.short} — ${p.venue} ${p.year}`, badge: p.verify, stats: p.stats, related: m.related, dim: !match(p),
               lines: [['Problem', p.problem], ['Method', p.approach], ['Objective', p.objective], ['Source', p.sourceLabel]],
             },
           });
@@ -339,6 +354,13 @@ function Drawer({ sel, onClose }: { sel: NonNullable<Selected>; onClose: () => v
       <p className="meta">
         {p.venue} {p.year} · <span className={`badge b-${p.verify}`}>{verifyLabel[p.verify]}</span>
       </p>
+      {p.stats && (
+        <div className="mstats drawer-stats">
+          {p.stats.map((st) => (
+            <div key={st.l} className="stat"><b>{st.v}</b><span>{st.l}</span></div>
+          ))}
+        </div>
+      )}
       <table className="four">
         <tbody>
           <tr><th>Problem</th><td>{p.problem}</td></tr>
