@@ -37,6 +37,7 @@ export interface Paper {
   objective: string;
   verify: Verify;
   stats?: Stat[]; // 卡片上顯示的關鍵數據（1–3 項）
+  figure?: { src: string; caption: string }; // 取自原論文的代表圖表（public/figs/）
   url: string;
   sourceLabel: string;
   // 點擊展開
@@ -111,6 +112,7 @@ export const papers: Paper[] = [
     objective: '揭露錯誤持續累積與跨 request 擴散',
     verify: 'abstract',
     stats: [{ v: '13 / 16', l: 'BF16 bit 位置可造成靜默錯誤輸出' }, { v: '跨 request', l: '錯誤持續擴散到共用 prefix 的請求' }],
+    figure: { src: 'figs/yamamoto26.png', caption: '各 BF16 bit 位置注錯後的平均 TCR；exponent 最高位 E7 約 92%，sign bit 約 45%' },
     url: arxiv('2604.17249'),
     sourceLabel: 'arXiv 2604.17249',
     faultModel: 'BF16 KV block 的 single-bit flip（software injection），注入在 vLLM 共用的 prefix cache block',
@@ -135,6 +137,7 @@ export const papers: Paper[] = [
     objective: '建立 task-level 的 SDC 衡量',
     verify: 'abstract',
     stats: [{ v: '59–60%', l: 'TriviaQA：輸出改變後答錯' }, { v: '1.9–2.3%', l: 'MBPP+：輸出改變後答錯' }],
+    figure: { src: 'figs/yamamoto26b.png', caption: '每次 bit flip 的輸出改變率 T 與傷害率 h（bit 6 vs. bit 15），MBPP+、MMLU-Pro、TriviaQA' },
     url: arxiv('2611.22243'),
     sourceLabel: 'arXiv 2611.22243（2026-11-17）',
     faultModel: 'Shared KV block 的 bit flip，比較 Mantissa MSB 與 Sign bit',
@@ -158,6 +161,7 @@ export const papers: Paper[] = [
     objective: '系統性歸納錯誤傳播規律',
     verify: 'read',
     stats: [{ v: '0.23–0.78', l: 'KV 注錯的準確率下降（分）' }, { v: '3 × 13', l: 'LLM × 任務' }, { v: '17', l: '錯誤傳播發現' }],
+    figure: { src: 'figs/llmfi26.png', caption: 'KV cache 記憶體注錯（ARC）：三個模型的準確率、Key vs. Value、Phi 逐層準確率' },
     url: arxiv('2606.02430'),
     sourceLabel: 'arXiv 2606.02430',
     faultModel: '對 GPU 記憶體中的 weights / activation / KV 注入 bit flip',
@@ -201,9 +205,14 @@ export const papers: Paper[] = [
     approach: '對 cached key 加噪、清零、旋轉',
     objective: '分析 logit 偏移的理論界線',
     verify: 'abstract',
+    figure: { src: 'figs/hossain25.png', caption: 'Cache 擾動（MTI）下的下游任務：SST-2 準確率 91.0→69.5、SQuAD F1 77.4→7.2' },
+    stats: [{ v: '77.4→7.2', l: 'SQuAD F1（cache 擾動後）' }, { v: '91.0→69.5', l: 'SST-2 準確率' }],
     url: arxiv('2510.17098'),
     sourceLabel: 'arXiv 2510.17098',
-    findings: ['Logit 偏移與擾動的 Frobenius norm 有關'],
+    findings: [
+      'Logit 偏移與擾動的 Frobenius norm 有關',
+      'Cache 擾動（MTI）讓 SST-2 準確率從 91.0 掉到 69.5，SQuAD F1 從 77.4 掉到 7.2',
+    ],
     takeaway: '清零在此是攻擊手段，但其理論可用來分析「偵測後清零 / mask」修復的安全性。',
   },
   // ---------- Data Integrity: Detection ----------
@@ -219,6 +228,7 @@ export const papers: Paper[] = [
     objective: '低成本偵測 single-bit corruption',
     verify: 'abstract',
     stats: [{ v: '100%', l: '單一 bit corruption 偵測率（實驗條件）' }, { v: '低', l: '額外成本' }],
+    figure: { src: 'figs/yamamoto26-ck.png', caption: '受損 block 未被移除時，100 個連續 request 的累積受影響數；E7（bit 14）幾乎線性上升' },
     url: arxiv('2604.17249'),
     sourceLabel: 'arXiv 2604.17249',
     findings: [
@@ -263,6 +273,7 @@ export const papers: Paper[] = [
     objective: 'Token-aware 保護',
     verify: 'abstract',
     stats: [{ v: '33.91→11.95', l: '噪聲下的 PPL' }],
+    figure: { src: 'figs/cim26.png', caption: '類比 CIM 噪聲下各 token 位置的 PPL 劣化（Qwen3-8B）：開頭（sink）與最近的 token 最敏感' },
     url: arxiv('2607.29076'),
     sourceLabel: 'arXiv 2607.29076',
     faultModel: '類比 CIM 噪聲（非 bit flip）',
@@ -282,6 +293,7 @@ export const papers: Paper[] = [
     objective: 'Edge 加速器的能效與可靠度',
     verify: 'abstract',
     stats: [{ v: '<0.1', l: 'PPL 增加（BER < 1e-3）' }, { v: '3.9×', l: '加速' }, { v: '4.5×', l: '省能' }],
+    figure: { src: 'figs/kelle25.png', caption: 'PPL vs. bit-flip 錯誤率：(a) 均勻注錯 (b) 高分 vs. 低分 token (c) MSB vs. LSB' },
     url: arxiv('2510.16040'),
     sourceLabel: 'arXiv 2510.16040',
     faultModel: 'eDRAM retention error',
@@ -304,6 +316,7 @@ export const papers: Paper[] = [
     objective: '在 HBM sideband 預算內做有界近似修正',
     verify: 'read',
     stats: [{ v: '1e-7', l: '可容忍 BER（Llama-3.1-8B）' }, { v: '1e-10', l: '未保護即崩潰的 BER' }, { v: '−0.008%', l: 'IPC 影響' }],
+    figure: { src: 'figs/rangeguard26.png', caption: 'Llama-3.1-8B 在不同 BER 下的準確率：無保護、Weight Nulling、VAPI、RangeGuard（8b SSC / 4b DSC）' },
     url: arxiv('2605.04563'),
     sourceLabel: 'arXiv 2605.04563',
     faultModel: 'Post-on-die-ECC；SE / DAE / 16E / 32E 比例取自 Chung MICRO\'25',
@@ -326,6 +339,7 @@ export const papers: Paper[] = [
     objective: '降低 ECC 成本',
     verify: 'abstract',
     stats: [{ v: '37.5–62.5%', l: 'ECC 成本節省' }],
+    figure: { src: 'figs/uep26.png', caption: 'Double-error 注錯下的 HumanEval pass@1 下降（Llama3、Phi3 × BF16 / FP16 / FP32）' },
     url: arxiv('2607.19623'),
     sourceLabel: 'arXiv 2607.19623',
     findings: ['依 bit 位置分級 ECC，省下 37.5–62.5% ECC 成本'],
@@ -343,6 +357,7 @@ export const papers: Paper[] = [
     objective: '容忍 raw BER 約 1e-3',
     verify: 'abstract',
     stats: [{ v: '~1e-3', l: '可容忍 raw BER' }],
+    figure: { src: 'figs/reach.png', caption: '不同 raw BER 下的有效吞吐量（上）與 decoding failure rate（下）：REACH vs. On-die ECC vs. Naive long ECC' },
     url: arxiv('2512.18152'),
     sourceLabel: 'arXiv 2512.18152 / 2609.10861',
     findings: [
@@ -364,6 +379,7 @@ export const papers: Paper[] = [
     objective: '推論 attention 的容錯',
     verify: 'abstract',
     stats: [{ v: '13.9%', l: '平均容錯開銷' }, { v: '3.69–7.56×', l: '快於 decoupled 容錯方法' }],
+    figure: { src: 'figs/fttransformer.png', caption: 'EFTA 在 GPT2、BERT、T5 上的錯誤偵測與修正開銷（3.9%–11.3%）' },
     url: arxiv('2504.02211'),
     sourceLabel: 'arXiv 2504.02211',
     findings: [
@@ -384,6 +400,7 @@ export const papers: Paper[] = [
     objective: '低成本容錯',
     verify: 'abstract',
     stats: [{ v: '≈0%', l: 'faulty inference 比例' }, { v: '81.6→86.9', l: 'AP50 恢復（DINO-DETR, KITTI）' }],
+    figure: { src: 'figs/globalclipper.png', caption: 'DINO-DETR 在不同防護方法下的錯誤偵測比例（IVMOD）：Global Clipper 降到 0–2.8%' },
     url: arxiv('2406.03229'),
     sourceLabel: 'arXiv 2406.03229',
     findings: [
@@ -405,6 +422,7 @@ export const papers: Paper[] = [
     objective: '硬體層級偵測',
     verify: 'abstract',
     stats: [{ v: '+5.3%', l: '面積開銷' }],
+    figure: { src: 'figs/flashabft.png', caption: '28nm 下加入線上偵測邏輯後的面積與功耗開銷（16 / 32 parallel blocks）' },
     url: arxiv('2507.16676'),
     sourceLabel: 'arXiv 2507.16676',
     findings: ['面積 +5.3%'],
@@ -423,6 +441,7 @@ export const papers: Paper[] = [
     objective: '偵測 use-after-free、未初始化讀取等',
     verify: 'abstract',
     stats: [{ v: '29 / 29', l: '歷史 KV bug 覆蓋' }, { v: '8', l: '新發現 bug' }, { v: '3.0%', l: 'vLLM TPOT 開銷' }],
+    figure: { src: 'figs/kvguard26.png', caption: 'vLLM / SGLang 上 Baseline vs. KVGuard 的 TPOT 與 TTFT（不同 request rate）' },
     url: arxiv('2611.06138'),
     sourceLabel: 'arXiv 2611.06138（2026-11-04）',
     faultModel: '軟體錯誤（metadata corruption），不是硬體 bit flip',
@@ -466,6 +485,7 @@ export const papers: Paper[] = [
     objective: 'Fast inference recovery',
     verify: 'abstract',
     stats: [{ v: '2×', l: '吞吐量（vs. FasterTransformer，無故障）' }, { v: '1.54×', l: '故障下 microbatch 延遲降低' }],
+    figure: { src: 'figs/dejavu24.png', caption: '在第 1200 個 token 發生故障時，單一 microbatch 的累積延遲：DéjàVu vs. Baseline' },
     url: arxiv('2403.01876'),
     sourceLabel: 'arXiv 2403.01876',
     faultModel: 'Fail-stop：GPU 或 distributed worker 故障（系統知道出錯）',
@@ -489,6 +509,7 @@ export const papers: Paper[] = [
     objective: '降低備份成本',
     verify: 'abstract',
     stats: [{ v: '2.7×', l: 'checkpoint 延遲降低' }, { v: '2.1×', l: 'recovery 延遲降低' }],
+    figure: { src: 'figs/ghostserve26.png', caption: '五個模型在不同輸入長度下的 prefill / decode 延遲、I/O 開銷與 recovery 時間' },
     url: arxiv('2605.00831'),
     sourceLabel: 'arXiv 2605.00831',
     findings: [

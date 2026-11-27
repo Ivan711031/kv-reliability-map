@@ -29,6 +29,7 @@ type NodeData = {
   lines?: [string, string][];
   badge?: string;
   stats?: { v: string; l: string }[];
+  figure?: string;
   related?: boolean;
   collapsed?: boolean;
   childCount?: number;
@@ -39,18 +40,27 @@ type Box = { x: number; y: number; w: number; h: number }; // x, y 為中心點
 type RadialEdgeData = { s: Box; t: Box; root: boolean };
 type MapEdge = Edge<RadialEdgeData>;
 
+// 論文卡片高度依內容而定：基本資訊 + 數據列 + 圖表縮圖
+const STATS_H = 62;
+const FIG_H = 150;
+const sizeOf = (d: NodeData) => {
+  const b = SIZE[d.kind];
+  if (d.kind !== 'paper') return b;
+  return { w: b.w, h: b.h + (d.stats?.length ? STATS_H : 0) + (d.figure ? FIG_H : 0) };
+};
+
 const SIZE: Record<Kind, { w: number; h: number }> = {
   root: { w: 250, h: 112 },
   problem: { w: 270, h: 132 },
   method: { w: 240, h: 100 },
-  paper: { w: 330, h: 196 },
+  paper: { w: 330, h: 136 },
   gap: { w: 250, h: 68 },
 };
 
 function MapNodeView({ data }: NodeProps<MapNode>) {
   const cls = ['mnode', `k-${data.kind}`, `t-${data.tone}`, data.related ? 'related' : '', data.dim ? 'dim' : ''].join(' ');
   return (
-    <div className={cls} style={{ width: SIZE[data.kind].w, height: SIZE[data.kind].h }}>
+    <div className={cls} style={{ width: sizeOf(data).w, height: sizeOf(data).h }}>
       {/* 連線由自訂 edge 依中心點計算，handle 只是 React Flow 需要的錨點 */}
       <Handle type="target" position={Position.Top} />
       <div className="mtitle">
@@ -68,19 +78,20 @@ function MapNodeView({ data }: NodeProps<MapNode>) {
           ))}
         </dl>
       )}
-      {data.kind === 'paper' && (
-        data.stats?.length ? (
-          <div className="mstats">
-            {data.stats.map((st) => (
-              <div key={st.l} className="stat">
-                <b>{st.v}</b>
-                <span>{st.l}</span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="mstats empty">尚無可引用的量化數據（點擊看質性發現）</div>
-        )
+      {data.kind === 'paper' && !!data.stats?.length && (
+        <div className="mstats">
+          {data.stats.map((st) => (
+            <div key={st.l} className="stat">
+              <b>{st.v}</b>
+              <span>{st.l}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {data.figure && (
+        <div className="mfig">
+          <img src={data.figure} alt="" loading="lazy" draggable={false} />
+        </div>
       )}
       {data.childCount !== undefined && data.childCount > 0 && (
         <div className="mtoggle">{data.collapsed ? `＋ 展開 ${data.childCount} 項` : '－ 收合'}</div>
@@ -124,7 +135,7 @@ const edgeTypes = { radial: RadialEdge };
 const ALL_GROUPS = [...methods.map((m) => m.id), ...problems.filter((p) => gaps.some((g) => g.problem === p.id)).map((p) => `gaps-${p.id}`)];
 
 // 放射狀版面：依葉節點數分配扇形角度，各層放在不同半徑的橢圓上（橢圓較寬，因為卡片是橫的）
-function layout(nodes: MapNode[], edges: MapEdge[]): { nodes: MapNode[]; edges: MapEdge[] } {
+function layout(nodes: MapNode[], edges: MapEdge[], showFigs: boolean): { nodes: MapNode[]; edges: MapEdge[] } {
   const kids = new Map<string, string[]>();
   edges.forEach((e) => kids.set(e.source, [...(kids.get(e.source) ?? []), e.target]));
   const leafMemo = new Map<string, number>();
@@ -135,7 +146,7 @@ function layout(nodes: MapNode[], edges: MapEdge[]): { nodes: MapNode[]; edges: 
   const total = leaves('root');
   const deepest = Math.max(...nodes.map((n) => (n.data.kind === 'paper' || n.data.kind === 'gap' ? 3 : 0)));
   // 外圈依葉節點數放大，確保每個葉節點分到足夠弧長
-  const outer = Math.max(820, (total * 205) / (2 * Math.PI) / 0.8);
+  const outer = Math.max(820, (total * (showFigs ? 310 : 205)) / (2 * Math.PI) / 0.8);
   const RY = [0, 300, deepest ? Math.max(560, outer * 0.55) : 620, outer];
   const RX = RY.map((r, i) => r * (i === 3 ? 1.6 : 1.45));
 
@@ -160,16 +171,17 @@ function layout(nodes: MapNode[], edges: MapEdge[]): { nodes: MapNode[]; edges: 
   const startA = -Math.PI * (firstW / allW);
   place('root', startA, startA + 2 * Math.PI, 0);
 
-  const box = (id: string, kind: Kind): Box => ({ ...pos.get(id)!, ...SIZE[kind] });
-  const kindOf = new Map(nodes.map((n) => [n.id, n.data.kind]));
+  const dataOf = new Map(nodes.map((n) => [n.id, n.data]));
+  const box = (id: string): Box => ({ ...pos.get(id)!, ...sizeOf(dataOf.get(id)!) });
   return {
     nodes: nodes.map((n) => {
       const p = pos.get(n.id)!;
-      return { ...n, position: { x: p.x - SIZE[n.data.kind].w / 2, y: p.y - SIZE[n.data.kind].h / 2 } };
+      const sz = sizeOf(n.data);
+      return { ...n, position: { x: p.x - sz.w / 2, y: p.y - sz.h / 2 } };
     }),
     edges: edges.map((e) => ({
       ...e,
-      data: { s: box(e.source, kindOf.get(e.source)!), t: box(e.target, kindOf.get(e.target)!), root: e.source === 'root' },
+      data: { s: box(e.source), t: box(e.target), root: e.source === 'root' },
     })),
   };
 }
@@ -181,6 +193,7 @@ function Flow() {
   const [focus, setFocus] = useState<string | null>(null);
   const [showRelated, setShowRelated] = useState(true);
   const [showGaps, setShowGaps] = useState(true);
+  const [showFigs, setShowFigs] = useState(true);
   const [query, setQuery] = useState('');
   const [panelOpen, setPanelOpen] = useState(() => typeof window === 'undefined' || window.innerWidth > 600);
   const [selected, setSelected] = useState<Selected>(null);
@@ -223,7 +236,7 @@ function Flow() {
           ns.push({
             id: p.id, type: 'map', position: { x: 0, y: 0 },
             data: {
-              kind: 'paper', tone: pr.id, title: `${p.short} — ${p.venue} ${p.year}`, badge: p.verify, stats: p.stats, related: m.related, dim: !match(p),
+              kind: 'paper', tone: pr.id, title: `${p.short} — ${p.venue} ${p.year}`, badge: p.verify, stats: p.stats, figure: showFigs ? p.figure?.src : undefined, related: m.related, dim: !match(p),
               lines: [['Problem', p.problem], ['Method', p.approach], ['Objective', p.objective], ['Source', p.sourceLabel]],
             },
           });
@@ -242,8 +255,8 @@ function Flow() {
         }
       }
     }
-    return layout(ns, es);
-  }, [collapsed, showRelated, showGaps, query]);
+    return layout(ns, es, showFigs);
+  }, [collapsed, showRelated, showGaps, showFigs, query]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -253,7 +266,7 @@ function Flow() {
     }, 30);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [collapsed, showRelated, showGaps, focus, fitView]);
+  }, [collapsed, showRelated, showGaps, showFigs, focus, fitView]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setSelected(null);
@@ -316,6 +329,7 @@ function Flow() {
           <div className="toggles">
             <label><input type="checkbox" checked={showRelated} onChange={(e) => setShowRelated(e.target.checked)} /> 顯示非 KV 專用的相關工作</label>
             <label><input type="checkbox" checked={showGaps} onChange={(e) => setShowGaps(e.target.checked)} /> 顯示研究缺口</label>
+            <label><input type="checkbox" checked={showFigs} onChange={(e) => setShowFigs(e.target.checked)} /> 顯示論文圖表縮圖</label>
           </div>
           <div className="legend">
             <span className="badge b-read">讀過全文</span>
@@ -360,6 +374,14 @@ function Drawer({ sel, onClose }: { sel: NonNullable<Selected>; onClose: () => v
             <div key={st.l} className="stat"><b>{st.v}</b><span>{st.l}</span></div>
           ))}
         </div>
+      )}
+      {p.figure && (
+        <figure className="dfig">
+          <a href={p.figure.src} target="_blank" rel="noreferrer" title="開新分頁看原尺寸">
+            <img src={p.figure.src} alt={p.figure.caption} />
+          </a>
+          <figcaption>{p.figure.caption}<span>圖片取自原論文（{p.sourceLabel}），僅供研究整理引用。</span></figcaption>
+        </figure>
       )}
       <table className="four">
         <tbody>
